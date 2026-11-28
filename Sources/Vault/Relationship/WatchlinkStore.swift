@@ -154,7 +154,9 @@ final class WatchlinkStore {
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private var server: [BackendMessage] = []
     @ObservationIgnored private var outbox: [UUID: LocalMessage] = [:]
-    @ObservationIgnored private var opened: [String: SealedPayload?] = [:]
+    /// Opened payloads by message id, with the box they came from: a resealed message
+    /// (edited or deleted) has a new box and is opened again.
+    @ObservationIgnored private var opened: [String: (sealed: Data, payload: SealedPayload?)] = [:]
     @ObservationIgnored private var photoSenders: [String: String] = [:]
     @ObservationIgnored private var seen = Set<String>()
     @ObservationIgnored private var firstSnapshot = true
@@ -550,10 +552,10 @@ final class WatchlinkStore {
     }
 
     private func open(_ message: BackendMessage) -> SealedPayload? {
-        if let cached = opened[message.id] { return cached }
+        if let cached = opened[message.id], cached.sealed == message.sealed { return cached.payload }
         let payload = (try? session.open(message.sealed, aad: session.messageAAD(id: message.id, sender: message.senderID)))
             .flatMap { try? JSONDecoder().decode(SealedPayload.self, from: $0) }
-        opened[message.id] = payload
+        opened[message.id] = (message.sealed, payload)
         if let photoID = payload?.photoID { photoSenders[photoID] = message.senderID }
         if let voiceID = payload?.voiceID { photoSenders[voiceID] = message.senderID }
         return payload

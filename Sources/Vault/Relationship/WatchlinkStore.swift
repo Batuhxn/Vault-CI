@@ -124,6 +124,8 @@ final class WatchlinkStore {
     var incomingHeartbeat: Int?
     /// The partner is writing right now / has the conversation open.
     private(set) var partnerTyping = false
+    /// How long the typing dots outlive "stopped typing", waiting for the message.
+    static let typingGrace: Double = 1.6
     private(set) var partnerHere = false
 
     var securityState: SecurityState { pair.isComplete ? .secure : .pairing }
@@ -313,12 +315,21 @@ final class WatchlinkStore {
               let presence = try? JSONDecoder().decode(SealedPresence.self, from: data) else { return }
         // Server time guards against a stale document (e.g. the app was killed mid-typing).
         let age = at.map { Date().timeIntervalSince($0) } ?? 0
-        partnerTyping = presence.typing && age < 30
+        let typing = presence.typing && age < 30
         partnerHere = presence.here && age < 120
         partnerTypingExpiry?.cancel()
-        if partnerTyping {
+        if typing {
+            partnerTyping = true
             partnerTypingExpiry = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(7))
+                if !Task.isCancelled { self?.partnerTyping = false }
+            }
+        } else if partnerTyping {
+            // They stopped typing, usually because they just sent: the message lands a
+            // moment after this presence update. Keep the dots until it does (it clears
+            // them in the same update), so the transcript doesn't shrink and then grow.
+            partnerTypingExpiry = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(Self.typingGrace))
                 if !Task.isCancelled { self?.partnerTyping = false }
             }
         }

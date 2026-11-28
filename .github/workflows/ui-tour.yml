@@ -130,6 +130,8 @@ jobs:
               -retry-tests-on-failure -test-iterations 2 \
               -only-testing:WatchlinkUITests > "$RUNNER_TEMP/test-$slug.log" 2>&1 || failed=1
             tail -n 25 "$RUNNER_TEMP/test-$slug.log"
+            # Chat steadiness measurements (ChatSteadinessUITests).
+            grep -o "STEADY .*" "$RUNNER_TEMP/test-$slug.log" | sed 's/^/::notice::/' || true
             # Say which assertion failed, with its line.
             grep -E "error: -|XCTAssert|failed -" "$RUNNER_TEMP/test-$slug.log" | head -n 20 || true
             xcrun xcresulttool get test-results tests --path "$bundle" 2>/dev/null \

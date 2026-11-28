@@ -123,15 +123,28 @@ jobs:
             # The tour records a voice message: answer the microphone prompt up front.
             xcrun simctl privacy "$device" grant microphone com.batuhxn.watchlink 2>/dev/null || true
             xcrun simctl status_bar "$device" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 2>/dev/null || true
+            # Chat steadiness: record the screen while the chat scenario runs, so the
+            # transcript's motion can be measured frame by frame (video in the artifact).
+            mkdir -p "$RUNNER_TEMP/video"
+            xcrun simctl io "$device" recordVideo --codec h264 --force "$RUNNER_TEMP/video/chat-$slug.mp4" > "$RUNNER_TEMP/video/rec-$slug.log" 2>&1 &
+            rec=$!
+            sleep 2
+            echo "STEADY video-start $(python3 -c 'import time; print(f"{time.time():.3f}")')" > "$RUNNER_TEMP/video/chat-$slug.txt"
+            xcodebuild test-without-building -project Vault.xcodeproj -scheme Vault-App -configuration Debug \
+              -destination "id=$device" \
+              -derivedDataPath "$RUNNER_TEMP/dd" \
+              -only-testing:WatchlinkUITests/ChatSteadinessUITests > "$RUNNER_TEMP/steady-$slug.log" 2>&1 || true
+            kill -INT "$rec" 2>/dev/null || true
+            wait "$rec" 2>/dev/null || true
+            grep -o "STEADY .*" "$RUNNER_TEMP/steady-$slug.log" | sort -u >> "$RUNNER_TEMP/video/chat-$slug.txt" || true
+            cat "$RUNNER_TEMP/video/chat-$slug.txt"
             xcodebuild test-without-building -project Vault.xcodeproj -scheme Vault-App -configuration Debug \
               -destination "id=$device" \
               -derivedDataPath "$RUNNER_TEMP/dd" \
               -resultBundlePath "$bundle" \
               -retry-tests-on-failure -test-iterations 2 \
-              -only-testing:WatchlinkUITests > "$RUNNER_TEMP/test-$slug.log" 2>&1 || failed=1
+              -only-testing:WatchlinkUITests/TourUITests > "$RUNNER_TEMP/test-$slug.log" 2>&1 || failed=1
             tail -n 25 "$RUNNER_TEMP/test-$slug.log"
-            # Chat steadiness measurements (ChatSteadinessUITests).
-            grep -o "STEADY .*" "$RUNNER_TEMP/test-$slug.log" | sed 's/^/::notice::/' || true
             # Say which assertion failed, with its line.
             grep -E "error: -|XCTAssert|failed -" "$RUNNER_TEMP/test-$slug.log" | head -n 20 || true
             xcrun xcresulttool get test-results tests --path "$bundle" 2>/dev/null \
@@ -165,6 +178,14 @@ jobs:
           done
           ls -R "$RUNNER_TEMP/shots" | head -100
           exit "$failed"
+
+      - name: Upload chat video
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: chat-video-${{ matrix.size }}
+          path: ${{ runner.temp }}/video
+          retention-days: 7
 
       - name: Upload screenshots
         if: always()

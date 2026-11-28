@@ -236,12 +236,12 @@ struct ChatScreen: View {
                             ), reduceMotion: reduceMotion)
                     }
                     // The true end of the conversation: what "scroll to the newest" aims at.
-                    // On iOS 17 its visibility also says whether the reader is at the bottom.
+                    // Visible (or about to be) means the reader is at the bottom.
                     Color.clear
                         .frame(height: 1)
                         .id(Self.bottomID)
-                        .onAppear { if !Self.anchorsSizeChanges { atBottom = true } }
-                        .onDisappear { if !Self.anchorsSizeChanges { atBottom = false } }
+                        .onAppear { atBottom = true }
+                        .onDisappear { atBottom = false }
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 12)
@@ -255,7 +255,6 @@ struct ChatScreen: View {
             // content or the visible area changes (new bubbles, keyboard, composer).
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            .modifier(BottomTracker(atBottom: $atBottom))
             .environment(\.bubbleContext, BubbleContext(
                 partnerName: store.partnerName.isEmpty ? partner.displayName : store.partnerName,
                 canAct: store.canSend,
@@ -282,11 +281,11 @@ struct ChatScreen: View {
             .onChange(of: newestMessageID) { _, _ in
                 guard let last = store.messages.last else { return }
                 if !last.isMine && !atBottom { missed += 1; return }
-                if last.isMine || !Self.anchorsSizeChanges { scrollToBottom(proxy) }
+                scrollToBottom(proxy)
             }
             .onChange(of: atBottom) { _, bottom in if bottom { missed = 0 } }
             .onChange(of: store.partnerTyping) { _, typing in
-                if typing && atBottom && !Self.anchorsSizeChanges { scrollToBottom(proxy) }
+                if typing && atBottom { scrollToBottom(proxy) }
             }
             // The keyboard opening or closing (and the tab bar coming back) resizes the
             // transcript. iOS 18 keeps the bottom by itself; scrolling as well made the two
@@ -320,12 +319,14 @@ struct ChatScreen: View {
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) {
                 proxy.scrollTo(Self.bottomID, anchor: .bottom)
             }
-            // iOS 17 has no size-change anchor: once the keyboard has settled, land on
-            // the true bottom without a second animation.
-            guard !Self.anchorsSizeChanges else { return }
+            // The first pass can land on LazyVStack's estimate (and the reply bar or
+            // keyboard may still be settling): land on the true bottom. A no-op when
+            // the first pass was right.
             try? await Task.sleep(for: .milliseconds(420))
             guard !Task.isCancelled else { return }
-            proxy.scrollTo(Self.bottomID, anchor: .bottom)
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) {
+                proxy.scrollTo(Self.bottomID, anchor: .bottom)
+            }
         }
     }
 
@@ -839,25 +840,6 @@ struct BubbleContext {
     var reply: (LocalMessage) -> Void = { _ in }
     /// Scroll to a quoted message.
     var jump: (UUID) -> Void = { _ in }
-}
-
-/// iOS 18+: "at the bottom" from the scroll geometry, with a little slack, instead of
-/// a 1-point marker that flickers in and out while rows animate. iOS 17 uses the marker.
-private struct BottomTracker: ViewModifier {
-    @Binding var atBottom: Bool
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
-            content.onScrollGeometryChange(for: Bool.self) { geometry in
-                let visibleEnd = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
-                return visibleEnd >= geometry.contentSize.height - 60
-            } action: { _, bottom in
-                if atBottom != bottom { atBottom = bottom }
-            }
-        } else {
-            content
-        }
-    }
 }
 
 /// Shown while reading further up: back to the newest, with a dot when the partner wrote meanwhile.

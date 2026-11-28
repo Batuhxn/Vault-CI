@@ -811,17 +811,11 @@ struct ConversationBubble: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityHint("Alıntılanan mesaja gider")
                 }
-                Text(Self.linked(message.text))
+                // "düzenlendi" rides at the end of the text itself, like WhatsApp's.
+                (Text(Self.linked(message.text)).foregroundStyle(Room.ink)
+                    + Text(message.edited ? "  düzenlendi" : "").font(.caption2).foregroundStyle(Room.ink3))
                     .font(.body)
-                    .foregroundStyle(Room.ink)
                     .tint(Room.sageDeep)
-                if message.edited {
-                    Text("düzenlendi")
-                        .font(.caption2)
-                        .foregroundStyle(Room.ink3)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.top, -4)
-                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

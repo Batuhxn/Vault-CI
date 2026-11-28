@@ -784,7 +784,8 @@ private struct PhotoBubble: View {
             Room.linen
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
-            } else {
+            } else if seen {
+                // Only while really loading: an off-screen spinner would keep the app busy.
                 ProgressView().tint(Room.ink3)
             }
         }

@@ -84,4 +84,23 @@ final class TurkishTests: XCTestCase {
         XCTAssertEqual(Turkish.genitive("Umut"), "Umut'un")
         XCTAssertEqual(Turkish.genitive("Deniz"), "Deniz'in")
     }
+
+    func testAblative() {
+        XCTAssertEqual(Turkish.ablative("Elif"), "Elif'ten")
+        XCTAssertEqual(Turkish.ablative("Batuhan"), "Batuhan'dan")
+        XCTAssertEqual(Turkish.ablative("Ada"), "Ada'dan")
+        XCTAssertEqual(Turkish.ablative("Öykü"), "Öykü'den")
+        XCTAssertEqual(Turkish.ablative("Umut"), "Umut'tan")
+    }
+}
+
+final class NotifyPrefsTests: XCTestCase {
+    func testDecoysAreCalm() {
+        XCTAssertEqual(NotifyPrefs.decoys.count, 12)
+        for decoy in NotifyPrefs.decoys {
+            for word in ["kargo", "banka", "şifre", "giriş", "hesab"] {
+                XCTAssertFalse(decoy.lowercased().contains(word), decoy)
+            }
+        }
+    }
 }

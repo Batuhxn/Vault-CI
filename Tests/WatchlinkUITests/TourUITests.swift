@@ -187,6 +187,17 @@ final class TourUITests: XCTestCase {
         app.swipeUp()
         shot(prefix, "us-3")
 
+        // Settings: hidden notices, and the developer's own notice screen (demo lets it show).
+        let devRow = app.buttons["Geliştirici bildirimi"]
+        for _ in 0..<4 where !(devRow.exists && devRow.isHittable) { app.swipeUp() }
+        shot(prefix, "settings")
+        if tapIfExists(devRow, timeout: 5) {
+            sleep(1)
+            shot(prefix, "dev-notice")
+            _ = tapIfExists(app.buttons["Bitti"])
+            sleep(1)
+        }
+
         // The welcome, replayed from Biz; the demo partner left a note for its last page.
         let replay = app.buttons["Tanıtımı yeniden göster"]
         for _ in 0..<6 where !(replay.exists && replay.isHittable) { app.swipeUp() }

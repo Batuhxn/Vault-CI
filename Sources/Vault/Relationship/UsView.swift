@@ -14,6 +14,10 @@ struct UsView: View {
     @State private var showTour = false
     @State private var writingLetter = false
     @State private var readingLetter = false
+    /// Gizli bildirimler (this phone only; the notification extension reads it).
+    @State private var camouflage = NotifyPrefs.camouflage
+    @State private var isDeveloper = false
+    @State private var showDevNotice = false
 
     /// "Deniz\n& Ada." when both names exist; otherwise a name-free line.
     static func headline(me: Person, partner: Person) -> String {
@@ -90,6 +94,10 @@ struct UsView: View {
         } message: {
             Text(Self.endMessage(partner: store.partnerName))
         }
+        .sheet(isPresented: $showDevNotice) {
+            DevNoticeSheet(store: store)
+        }
+        .task { isDeveloper = await store.isDeveloper() }
         .fullScreenCover(isPresented: $showTour) {
             WelcomeTour(myName: store.myName, partnerName: store.partnerName, letters: LetterBox.shared) { showTour = false }
         }
@@ -196,6 +204,9 @@ struct UsView: View {
                     .font(.subheadline)
                     .foregroundStyle(Room.ink2)
             }
+            Chapter(title: "Ayarlar", marker: .filled) {
+                settings
+            }
             Chapter(title: "Birbiriniz", marker: .later, trailing: "Yakında") {
                 VStack(spacing: 0) {
                     person(profile.partner, partner: true, fallback: "Partnerin")
@@ -214,6 +225,45 @@ struct UsView: View {
             // The thread the chapters hang from.
             Rectangle().fill(Room.rule).frame(width: 1).padding(.leading, screenMargin + 5).padding(.vertical, 8)
         }
+    }
+
+    @ViewBuilder
+    private var settings: some View {
+        VStack(spacing: 0) {
+            Toggle(isOn: $camouflage) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Gizli bildirimler").font(.body.weight(.semibold)).foregroundStyle(Room.ink)
+                    Text(camouflage
+                         ? "Mesaj bildirimleri sıradan bir uygulama bildirimi gibi görünür: kimden ve ne yazdığı yazmaz."
+                         : "Açınca \(store.partnerName.isEmpty ? "partnerinden" : Turkish.ablative(store.partnerName)) gelen mesajlar, ne olduğunu belli etmeyen bir bildirimle gelir.")
+                        .font(.footnote)
+                        .foregroundStyle(Room.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(Room.sageDeep)
+            .padding(16)
+            .onChange(of: camouflage) { _, on in NotifyPrefs.camouflage = on }
+            if isDeveloper {
+                Rectangle().fill(Room.hairline).frame(height: 1).padding(.leading, 16)
+                Button { showDevNotice = true } label: {
+                    HStack {
+                        Label("Geliştirici bildirimi", systemImage: "paperplane")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Room.sageDeep)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Room.ink3)
+                    }
+                    .padding(16)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(Pressable())
+            }
+        }
+        .wlCard()
+        Text("Sadece bu telefon için geçerli.")
+            .font(.subheadline)
+            .foregroundStyle(Room.ink3)
     }
 
     private func person(_ person: Person, partner: Bool, fallback: String) -> some View {

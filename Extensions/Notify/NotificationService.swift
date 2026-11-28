@@ -35,8 +35,22 @@ final class NotificationService: UNNotificationServiceExtension {
               let messageID = info["m"] as? String,
               let shared = SharedPairKey.load(pairID: pairID) else { return }
 
+        // Gizli bildirimler: nothing says who wrote, or what. (Developer notices carry
+        // no "wl" block, so they never reach this point and arrive as written.)
+        if NotifyPrefs.camouflage {
+            content.title = ""
+            content.subtitle = ""
+            content.body = NotifyPrefs.decoy()
+            content.threadIdentifier = "wl.notices"
+            content.sound = .default
+            return
+        }
+
         content.threadIdentifier = pairID
         if !shared.partnerName.isEmpty { content.title = shared.partnerName }
+        // The Worker's own text is neutral (it can't know who hides their notices);
+        // here it becomes the usual line, in case the message itself can't be opened.
+        content.body = "Yeni bir mesaj var 💌"
 
         guard let sealedText = info["c"] as? String,
               let sealed = Data(base64Encoded: sealedText) else { return }

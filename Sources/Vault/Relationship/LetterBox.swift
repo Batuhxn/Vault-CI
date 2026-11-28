@@ -144,4 +144,12 @@ enum Turkish {
         let endsInVowel = lower.last.map { "aıoueiöü".contains($0) } ?? false
         return name + "'" + (endsInVowel ? "n" : "") + suffix
     }
+
+    /// "Elif" → "Elif'ten", "Ada" → "Ada'dan", "Batuhan" → "Batuhan'dan", "Öykü" → "Öykü'den".
+    static func ablative(_ name: String) -> String {
+        let lower = name.lowercased(with: Locale(identifier: "tr_TR"))
+        let front = lower.last(where: { "aıoueiöü".contains($0) }).map { "eiöü".contains($0) } ?? true
+        let hard = lower.last.map { "fstkçşhp".contains($0) } ?? false
+        return name + "'" + (hard ? "t" : "d") + (front ? "en" : "an")
+    }
 }

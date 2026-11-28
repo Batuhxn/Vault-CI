@@ -538,6 +538,38 @@ final class WatchlinkStore {
 
     /// Asks the push Worker to wake the partner's phone for this message. Best
     /// effort: if it fails, the message is still delivered and shows on open.
+    // MARK: Developer notices (only the developer's account passes the server's check)
+
+    func isDeveloper() async -> Bool { await backend.canReadDevConsole() }
+
+    /// Sends a plain notice, as written (never camouflaged), to her phone, this one, or both.
+    /// Returns a problem to show, or nil when Apple took it.
+    func sendDevNotice(title: String, body: String, toPartner: Bool, toMe: Bool) async -> String? {
+        var targets: [String] = []
+        if toPartner, let partnerID, let address = profile(of: partnerID).push, !address.isEmpty { targets.append(address) }
+        if toMe, let address = profile(of: myID).push, !address.isEmpty { targets.append(address) }
+        guard !targets.isEmpty else { return "Gönderilecek telefon bulunamadı (bildirim izni verilmiş mi?)." }
+        guard let endpoint = PushConfig.endpoint, let proof = try? await backend.idToken() else {
+            return "Oturum doğrulanamadı."
+        }
+        var request = URLRequest(url: endpoint.appendingPathComponent("dev"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(proof)", forHTTPHeaderField: "Authorization")
+        struct Notice: Encodable { let title: String; let body: String; let to: [String] }
+        request.httpBody = try? JSONEncoder().encode(Notice(title: title, body: body, to: targets))
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode else { return "Sunucuya ulaşılamadı." }
+        switch status {
+        case 200: return nil
+        case 403: return "Bu hesap geliştirici değil."
+        case 404: return "Sunucu henüz güncellenmemiş (push worker)."
+        case 429: return "Çok sık gönderildi, biraz bekle."
+        default: return "Gönderilemedi (\(status))."
+        }
+    }
+
     private func notifyPartner(messageID: String) async {
         guard let endpoint = PushConfig.endpoint, let partnerID,
               let address = profile(of: partnerID).push, !address.isEmpty,

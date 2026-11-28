@@ -101,6 +101,7 @@ targets:
           - Info.plist
       - path: Sources/Vault/Crypto/PairCrypto.swift
       - path: Sources/Vault/Crypto/SharedPairKey.swift
+      - path: Sources/Vault/Crypto/NotifyPrefs.swift
     info:
       path: Extensions/Notify/Info.plist
       properties:

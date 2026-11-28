@@ -201,6 +201,15 @@ final class FirebaseChatBackend: ChatBackend {
         observeMemberDoc(collection: "presence", pairID: pairID, member: member, onChange: onChange)
     }
 
+    func canReadDevConsole() async -> Bool {
+        do {
+            _ = try await db.collection("dev").document("console").getDocument()
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func idToken() async throws -> String {
         guard let user = auth.currentUser else { throw BackendError.notSignedIn }
         return try await user.getIDToken()

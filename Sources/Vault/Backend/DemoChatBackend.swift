@@ -135,6 +135,9 @@ final class DemoChatBackend: ChatBackend {
 
     func idToken() async throws -> String { throw BackendError.notSignedIn }  // no pushes in demo mode
 
+    /// The demo shows the developer screen (sending does nothing without a sign-in).
+    func canReadDevConsole() async -> Bool { true }
+
     // MARK: Internals
 
     private func emitMessages() {

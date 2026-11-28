@@ -87,6 +87,10 @@ protocol ChatBackend: AnyObject {
     /// The member's sealed presence and the server time it was written (nil while pending).
     func observePresence(pairID: String, member: String, onChange: @escaping (Data?, Date?) -> Void) -> ListenerToken
 
+    /// Whether this account may use the developer notices (Firestore lets only the
+    /// developer read `dev/console`; the push Worker checks the same way).
+    func canReadDevConsole() async -> Bool
+
     /// A short-lived proof of this sign-in, shown to the push Worker so it can
     /// check (through the same security rules) that the message is really ours.
     func idToken() async throws -> String

@@ -94,6 +94,40 @@ final class TourUITests: XCTestCase {
             sleep(1)
         }
 
+        // Edit my last message, then delete it for both
+        let coffee = NSPredicate(format: "label CONTAINS %@", "Kahve molası")
+        let mine = app.staticTexts.containing(coffee).firstMatch
+        if mine.waitForExistence(timeout: 3) {
+            mine.press(forDuration: 1.0)
+            sleep(1)
+            if tapIfExists(app.buttons["Düzenle"]) {
+                sleep(1)
+                let editField = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+                editField.typeText(" ☕️")
+                shot(prefix, "editing")
+                _ = tapIfExists(app.buttons["Gönder"])
+                sleep(2)
+                app.swipeDown()
+                sleep(1)
+                shot(prefix, "edited")
+            } else {
+                app.tap()
+            }
+            let edited = app.staticTexts.containing(coffee).firstMatch
+            if edited.waitForExistence(timeout: 3) {
+                edited.press(forDuration: 1.0)
+                sleep(1)
+                if tapIfExists(app.buttons["Sil"]) {
+                    sleep(1)
+                    _ = tapIfExists(app.buttons["Herkesten sil"])
+                    sleep(2)
+                    shot(prefix, "deleted")
+                } else {
+                    app.tap()
+                }
+            }
+        }
+
         // Older messages, photo viewer
         app.swipeDown()
         app.swipeDown()

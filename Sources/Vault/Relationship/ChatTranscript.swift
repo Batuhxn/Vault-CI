@@ -330,7 +330,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
         guard let indexPath = collectionView.indexPathForItem(at: point),
               indexPath.item < order.count,
               let message = rows[order[indexPath.item]]?.message,
-              message.delivery != .failed,
+              message.delivery != .failed, message.kind != .deleted,
               let cell = collectionView.cellForItem(at: indexPath) as? TranscriptCell else { return false }
         swipingCell = cell
         swipingMessage = message

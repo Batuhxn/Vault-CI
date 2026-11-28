@@ -188,6 +188,8 @@ struct SealedPayload: Codable, Equatable {
     var emoji: String?
     /// Reply: the message this one answers (the quote is drawn on the phone).
     var replyTo: String?
+    /// Set when the sender rewrote the text in place (same id, resealed).
+    var edited: Bool?
 }
 
 /// A member's live state, sealed: typing, has the chat open, has read up to a message.

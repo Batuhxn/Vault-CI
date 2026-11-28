@@ -29,6 +29,8 @@ struct LocalMessage: Identifiable, Equatable {
         case photo(photoID: String)
         case heartbeat(bpm: Int)
         case voice(voiceID: String, seconds: Double, wave: [UInt8])
+        /// Deleted by its sender: the sealed content was replaced, only the place remains.
+        case deleted
     }
 
     /// Who wrote the quoted message and a one-line preview of it.
@@ -55,6 +57,8 @@ struct LocalMessage: Identifiable, Equatable {
     var reactions: [Reaction] = []
     /// Mine only: the latest of my messages the partner has had on screen.
     var seen = false
+    /// Rewritten by its sender after sending.
+    var edited = false
 
     /// One line for quotes and previews.
     var snippet: String {
@@ -65,6 +69,7 @@ struct LocalMessage: Identifiable, Equatable {
         case .voice(_, let seconds, _):
             let total = Int(seconds.rounded())
             return "🎤 Sesli mesaj · \(total / 60):\(String(format: "%02d", total % 60))"
+        case .deleted: return "Silinen mesaj"
         }
     }
 
@@ -390,6 +395,59 @@ final class WatchlinkStore {
         }
     }
 
+    // MARK: Edit and delete (my own messages, resealed in place)
+
+    /// Text can be rewritten for a quarter of an hour; anything of mine can be deleted.
+    static let editWindow: TimeInterval = 15 * 60
+
+    func canEdit(_ message: LocalMessage) -> Bool {
+        message.isMine && message.kind == .text && message.delivery == .sent
+            && Date().timeIntervalSince(message.timestamp) < Self.editWindow
+    }
+
+    func canDelete(_ message: LocalMessage) -> Bool {
+        message.isMine && message.kind != .deleted && message.delivery == .sent
+    }
+
+    /// Replaces the text of one of my messages; it shows "düzenlendi" on both phones.
+    @discardableResult
+    func edit(_ id: UUID, text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canSend, !trimmed.isEmpty, trimmed.utf8.count <= Self.maxMessageBytes,
+              let message = messages.first(where: { $0.id == id }), canEdit(message) else { return false }
+        guard trimmed != message.text else { return true }
+        return reseal(SealedPayload(kind: "text", text: trimmed, replyTo: message.replyTo?.uuidString, edited: true), id: id)
+    }
+
+    /// Deletes one of my messages for both of us: its sealed content is overwritten
+    /// (the server keeps nothing of it) and a photo or voice note is removed.
+    @discardableResult
+    func delete(_ id: UUID) -> Bool {
+        guard canSend, let message = messages.first(where: { $0.id == id }), canDelete(message) else { return false }
+        guard reseal(SealedPayload(kind: "deleted"), id: id) else { return false }
+        let mediaID: String?
+        switch message.kind {
+        case .photo(let photoID): mediaID = photoID
+        case .voice(let voiceID, _, _): mediaID = voiceID
+        default: mediaID = nil
+        }
+        if let mediaID {
+            photoCache.removeObject(forKey: mediaID as NSString)
+            let backend = self.backend, pairID = pair.id
+            Task { try? await backend.deleteSealedPhoto(id: mediaID, pairID: pairID) }
+        }
+        return true
+    }
+
+    private func reseal(_ payload: SealedPayload, id: UUID) -> Bool {
+        let messageID = id.uuidString
+        guard let data = try? JSONEncoder().encode(payload),
+              let sealed = try? session.seal(data, aad: session.messageAAD(id: messageID, sender: myID)) else { return false }
+        let backend = self.backend, pairID = pair.id
+        Task { try? await backend.replaceSealed(sealed, id: messageID, pairID: pairID) }
+        return true
+    }
+
     func sendPhoto(_ data: Data) async -> Bool {
         // Leave room for the sealed box's 28 bytes of nonce + tag.
         guard canSend, let image = UIImage(data: data),
@@ -550,6 +608,8 @@ final class WatchlinkStore {
                 kind = .voice(voiceID: payload.voiceID ?? "", seconds: payload.seconds ?? 0,
                               wave: payload.wave ?? VoiceRecorder.wave([], bars: 40))
                 text = "Sesli mesaj"
+            case let payload? where payload.kind == "deleted":
+                kind = .deleted; text = "Bu mesaj silindi"
             default:
                 kind = .text; text = "🔒 Bu mesaj bu telefonda açılamadı."
             }
@@ -557,12 +617,14 @@ final class WatchlinkStore {
                                      timestamp: message.createdAt ?? Date(),
                                      delivery: message.pending ? .sending : .sent, kind: kind)
             local.replyTo = payload?.replyTo.flatMap(UUID.init(uuidString:))
+            local.edited = payload?.edited == true
             return local
         }
         var all = (fromServer + outbox.values).sorted { $0.timestamp < $1.timestamp }
         let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for index in all.indices {
             let id = all[index].id.uuidString
+            if all[index].kind == .deleted { continue }
             all[index].reactions = (reactions[id] ?? [:])
                 .filter { !$0.value.isEmpty }
                 .sorted { $0.key < $1.key }

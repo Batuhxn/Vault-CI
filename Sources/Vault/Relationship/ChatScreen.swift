@@ -45,6 +45,11 @@ struct ChatScreen: View {
     @State private var micHint = false
     /// The message being answered (shown above the composer until sent or dismissed).
     @State private var replyTarget: LocalMessage?
+    /// My message being rewritten: the composer holds its text until saved or cancelled.
+    @State private var editTarget: LocalMessage?
+    /// What was in the composer before editing started, put back afterwards.
+    @State private var draftBeforeEdit = ""
+    @State private var deleteTarget: LocalMessage?
     private static let cancelDistance: CGFloat = 90
     /// Swipes that start this close to the left edge go back; anywhere else on a row they reply.
     static let backEdge: CGFloat = TranscriptController.backEdge
@@ -119,9 +124,21 @@ struct ChatScreen: View {
             if restoringDraft { restoringDraft = false } else {
                 store.setTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            // The half-written message waits on this phone for the next visit.
+            // The half-written message waits on this phone for the next visit (not an edit in progress).
+            if editTarget != nil { return }
             if text.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
             else { UserDefaults.standard.set(text, forKey: draftKey) }
+        }
+        .confirmationDialog("Bu mesaj ikiniz için de silinsin mi?",
+                            isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }),
+                            titleVisibility: .visible) {
+            Button("Herkesten sil", role: .destructive) {
+                if let deleteTarget { _ = withAnimation { store.delete(deleteTarget.id) } }
+                deleteTarget = nil
+            }
+        } message: {
+            let name = store.partnerName.isEmpty ? partner.displayName : store.partnerName
+            Text("\(Turkish.genitive(name)) telefonunda da \"Bu mesaj silindi\" yazar.")
         }
         .alert("Mesaj gönderilemedi", isPresented: Binding(get: { sendProblem != nil }, set: { if !$0 { sendProblem = nil } })) {
             Button("Tamam", role: .cancel) { }
@@ -167,6 +184,35 @@ struct ChatScreen: View {
     }
 
     private var draftKey: String { "wl.draft.\(store.pair.id)" }
+
+    private func startEditing(_ message: LocalMessage) {
+        guard store.canEdit(message) else {
+            sendProblem = "Mesajlar gönderildikten sonra 15 dakika içinde düzenlenebilir."
+            return
+        }
+        if editTarget == nil { draftBeforeEdit = draft }
+        replyTarget = nil
+        editTarget = message
+        draft = message.text
+        composing = true
+    }
+
+    private func cancelEditing() {
+        editTarget = nil
+        draft = draftBeforeEdit
+        draftBeforeEdit = ""
+    }
+
+    private func saveEdit(_ target: LocalMessage) {
+        if store.edit(target.id, text: draft) {
+            editTarget = nil
+            draft = draftBeforeEdit
+            draftBeforeEdit = ""
+            sentCount += 1
+        } else {
+            sendProblem = store.canEdit(target) ? "Mesaj düzenlenemedi." : "Düzenleme süresi doldu (15 dakika)."
+        }
+    }
 
     /// In the chosen order; one sealed message each. Says how many could not be prepared.
     private func sendPhotos(_ photos: [Data], expected: Int) async {
@@ -287,7 +333,11 @@ struct ChatScreen: View {
                 composing = true
             },
             jump: { id in jump(to: id) },
-            openPhoto: { image in viewerImage = image })
+            openPhoto: { image in viewerImage = image },
+            canEdit: { message in store.canEdit(message) },
+            canDelete: { message in store.canDelete(message) },
+            edit: { message in startEditing(message) },
+            delete: { message in deleteTarget = message })
         let reduceMotion = reduceMotion
         ChatTranscript(
             rows: rows,
@@ -353,7 +403,10 @@ struct ChatScreen: View {
                     .padding(.leading, 16)
                     .wlTransition(.opacity, reduceMotion: reduceMotion)
             }
-            if let replyTarget, !recorder.isRecording {
+            if let editTarget, !recorder.isRecording {
+                ReplyBar(target: editTarget, partnerName: "", editing: true) { cancelEditing() }
+                    .wlTransition(.move(edge: .bottom).combined(with: .opacity), reduceMotion: reduceMotion)
+            } else if let replyTarget, !recorder.isRecording {
                 ReplyBar(target: replyTarget,
                          partnerName: store.partnerName.isEmpty ? partner.displayName : store.partnerName) {
                     self.replyTarget = nil
@@ -510,6 +563,7 @@ struct ChatScreen: View {
     /// what its send path accepted, inside this animation, and the bubble's
     /// insertion transition makes it rise out of the composer.
     private func send() {
+        if let editTarget { saveEdit(editTarget); return }
         let text = draft
         var result: Result<UUID, SecurityFailure> = .failure(.sessionNotSecure)
         withAnimation(RelationshipMotion.resolve(RelationshipMotion.soft, reduceMotion: reduceMotion)) {
@@ -715,9 +769,9 @@ struct ConversationBubble: View {
             .padding(.bottom, message.reactions.isEmpty ? 0 : 14)
             .animation(RelationshipMotion.resolve(RelationshipMotion.softSmall, reduceMotion: reduceMotion), value: message.reactions)
             .contentShape(.contextMenuPreview, shape)
-            .contextMenu { if context.canAct { menu } }
+            .contextMenu { if context.canAct && message.kind != .deleted { menu } }
             .onTapGesture(count: 2) {
-                guard context.canAct else { return }
+                guard context.canAct, message.kind != .deleted else { return }
                 context.react(message.id, "❤️")
             }
             .accessibilityAction(named: "Yanıtla") { context.reply(message) }
@@ -759,6 +813,13 @@ struct ConversationBubble: View {
                     .font(.body)
                     .foregroundStyle(Room.ink)
                     .tint(Room.sageDeep)
+                if message.edited {
+                    Text("düzenlendi")
+                        .font(.caption2)
+                        .foregroundStyle(Room.ink3)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.top, -4)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -773,6 +834,14 @@ struct ConversationBubble: View {
             HeartbeatBubble(bpm: bpm, mine: message.isMine, shape: shape)
         case .voice(let voiceID, let seconds, let wave):
             VoiceBubble(voiceID: voiceID, seconds: seconds, wave: wave, mine: message.isMine, shape: shape)
+        case .deleted:
+            Label("Bu mesaj silindi", systemImage: "nosign")
+                .font(.subheadline.italic())
+                .foregroundStyle(Room.ink3)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .overlay { shape.stroke(Room.ink.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+                .accessibilityLabel(message.isMine ? "Sildiğin mesaj" : "Silinen mesaj")
         }
     }
 
@@ -786,6 +855,12 @@ struct ConversationBubble: View {
         Button { context.reply(message) } label: { Label("Yanıtla", systemImage: "arrowshape.turn.up.left") }
         if case .text = message.kind {
             Button { UIPasteboard.general.string = message.text } label: { Label("Kopyala", systemImage: "doc.on.doc") }
+        }
+        if context.canEdit(message) {
+            Button { context.edit(message) } label: { Label("Düzenle", systemImage: "pencil") }
+        }
+        if context.canDelete(message) {
+            Button(role: .destructive) { context.delete(message) } label: { Label("Sil", systemImage: "trash") }
         }
     }
 
@@ -867,6 +942,11 @@ struct BubbleContext {
     var jump: (UUID) -> Void = { _ in }
     /// Show a photo full screen (presented by the chat screen, not the cell).
     var openPhoto: (UIImage) -> Void = { _ in }
+    /// My own messages: rewrite (text, 15 minutes) or delete for both.
+    var canEdit: (LocalMessage) -> Bool = { _ in false }
+    var canDelete: (LocalMessage) -> Bool = { _ in false }
+    var edit: (LocalMessage) -> Void = { _ in }
+    var delete: (LocalMessage) -> Void = { _ in }
 }
 
 /// Shown while reading further up: back to the newest, with a dot when the partner wrote meanwhile.
@@ -961,13 +1041,14 @@ private struct ReactionPill: View {
 private struct ReplyBar: View {
     let target: LocalMessage
     let partnerName: String
+    var editing = false
     let cancel: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             Capsule().fill(Room.sage).frame(width: 3, height: 34)
             VStack(alignment: .leading, spacing: 1) {
-                Text(target.isMine ? "Kendine yanıt" : "\(partnerName.isEmpty ? "Mesaja" : partnerName) · yanıt")
+                Text(editing ? "Mesajı düzenle" : target.isMine ? "Kendine yanıt" : "\(partnerName.isEmpty ? "Mesaja" : partnerName) · yanıt")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Room.sageDeep)
                 Text(target.snippet)
@@ -983,7 +1064,7 @@ private struct ReplyBar: View {
                     .frame(width: 30, height: 30)
                     .background(Room.control, in: Circle())
             }
-            .accessibilityLabel("Yanıtı iptal et")
+            .accessibilityLabel(editing ? "Düzenlemeyi iptal et" : "Yanıtı iptal et")
         }
         .padding(.leading, 12)
         .padding(.trailing, 8)

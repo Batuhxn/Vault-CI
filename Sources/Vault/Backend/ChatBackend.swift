@@ -66,6 +66,10 @@ protocol ChatBackend: AnyObject {
     /// `id` is chosen by the caller (a UUID string) and is part of the sealed
     /// box's authenticated data, so the server can't move the box.
     func sendSealed(_ sealed: Data, id: String, pairID: String) async throws
+    /// Reseals one of my own messages in place (edit, or "deleted"). Same id, same AAD.
+    func replaceSealed(_ sealed: Data, id: String, pairID: String) async throws
+    /// Removes one of my own sealed photos or voice notes.
+    func deleteSealedPhoto(id: String, pairID: String) async throws
     /// Stores a sealed photo under a caller-chosen id (also bound into the box).
     func uploadSealedPhoto(_ sealed: Data, id: String, pairID: String) async throws
     func loadSealedPhoto(id: String, pairID: String) async throws -> Data

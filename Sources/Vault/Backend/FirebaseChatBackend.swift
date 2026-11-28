@@ -143,6 +143,17 @@ final class FirebaseChatBackend: ChatBackend {
         ])
     }
 
+    func replaceSealed(_ sealed: Data, id: String, pairID: String) async throws {
+        try await messages(pairID).document(id).updateData([
+            "ct": sealed,
+            "editedAt": FieldValue.serverTimestamp(),
+        ])
+    }
+
+    func deleteSealedPhoto(id: String, pairID: String) async throws {
+        try await db.collection("pairs").document(pairID).collection("photos").document(id).delete()
+    }
+
     func uploadSealedPhoto(_ sealed: Data, id: String, pairID: String) async throws {
         guard sealed.count <= Self.maxPhotoBytes else { throw BackendError.photoTooLarge }
         try await db.collection("pairs").document(pairID).collection("photos").document(id).setData([

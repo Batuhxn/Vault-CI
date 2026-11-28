@@ -88,6 +88,15 @@ final class DemoChatBackend: ChatBackend {
 
     func uploadSealedPhoto(_ sealed: Data, id: String, pairID: String) async throws { blobs[id] = sealed }
 
+    func replaceSealed(_ sealed: Data, id: String, pairID: String) async throws {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        let old = messages[index]
+        messages[index] = BackendMessage(id: id, senderID: old.senderID, sealed: sealed, createdAt: old.createdAt)
+        emitMessages()
+    }
+
+    func deleteSealedPhoto(id: String, pairID: String) async throws { blobs[id] = nil }
+
     func loadSealedPhoto(id: String, pairID: String) async throws -> Data {
         guard let blob = blobs[id] else { throw BackendError.noPair }
         return blob

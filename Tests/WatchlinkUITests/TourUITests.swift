@@ -86,6 +86,14 @@ final class TourUITests: XCTestCase {
             shot(prefix, "voice-sent")
         }
 
+        // Camera (the simulator has none: shows the "no camera" state)
+        if tapIfExists(app.buttons["Fotoğraf çek"]) {
+            sleep(2)
+            shot(prefix, "camera")
+            _ = tapIfExists(app.buttons["Kapat"])
+            sleep(1)
+        }
+
         // Older messages, photo viewer
         app.swipeDown()
         app.swipeDown()

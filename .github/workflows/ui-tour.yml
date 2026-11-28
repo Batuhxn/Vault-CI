@@ -122,6 +122,7 @@ jobs:
             xcrun simctl boot "$device" 2>/dev/null || true
             # The tour records a voice message: answer the microphone prompt up front.
             xcrun simctl privacy "$device" grant microphone com.batuhxn.watchlink 2>/dev/null || true
+            xcrun simctl privacy "$device" grant camera com.batuhxn.watchlink 2>/dev/null || true
             xcrun simctl status_bar "$device" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 2>/dev/null || true
             # Chat steadiness: record the screen while the chat scenario runs, so the
             # transcript's motion can be measured frame by frame (video in the artifact).

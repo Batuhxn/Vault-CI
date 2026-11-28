@@ -18,7 +18,10 @@ struct ChatScreen: View {
     @State private var draft = ""
     @State private var sendProblem: String?
     @State private var sentCount = 0
-    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var pickedPhotos: [PhotosPickerItem] = []
+    @State private var cameraOpen = false
+    /// Photos from the library or the camera, sent one after another in order.
+    private static let maxPhotos = 10
     /// Whether the end of the transcript is on screen (incoming messages only follow then).
     @State private var atBottom = true
     /// Partner messages that arrived while reading further up (the dot on "to the newest").
@@ -114,22 +117,50 @@ struct ChatScreen: View {
             focusRequested = false
             if store.canSend { composing = true }
         }
-        .onChange(of: pickedPhoto) { _, item in
-            guard let item else { return }
+        .onChange(of: pickedPhotos) { _, items in
+            guard !items.isEmpty else { return }
+            pickedPhotos = []
             Task {
-                let data = try? await item.loadTransferable(type: Data.self)
-                pickedPhoto = nil
-                guard let data else { return }
-                if await store.sendPhoto(data) { sentCount += 1 } else { sendProblem = "Bu fotoğraf hazırlanamadı." }
+                var photos: [Data] = []
+                for item in items {
+                    if let data = try? await item.loadTransferable(type: Data.self) { photos.append(data) }
+                }
+                await sendPhotos(photos, expected: items.count)
+            }
+        }
+        .fullScreenCover(isPresented: $cameraOpen) {
+            CameraCapture { images in
+                Task { await sendPhotos(images.compactMap { $0.jpegData(compressionQuality: 0.92) }, expected: images.count) }
             }
         }
     }
 
-    /// Photo and heartbeat: two quiet round controls, the same family as the moon.
+    /// In the chosen order; one sealed message each. Says how many could not be prepared.
+    private func sendPhotos(_ photos: [Data], expected: Int) async {
+        var failed = expected - photos.count
+        for data in photos {
+            if await store.sendPhoto(data) { sentCount += 1 } else { failed += 1 }
+        }
+        if failed > 0 {
+            sendProblem = expected == 1 ? "Bu fotoğraf hazırlanamadı." : "\(failed) fotoğraf hazırlanamadı."
+        }
+    }
+
+    /// Camera, photos and heartbeat: quiet round controls, the same family as the moon.
     private var attachments: some View {
-        HStack(spacing: 4) {
-            PhotosPicker(selection: $pickedPhoto, matching: .images) {
-                Image(systemName: "photo")
+        HStack(spacing: 2) {
+            Button { cameraOpen = true } label: {
+                Image(systemName: "camera")
+                    .font(.body)
+                    .foregroundStyle(Room.sageDeep)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(Pressable(scale: RelationshipMotion.pressControl))
+            .accessibilityLabel("Fotoğraf çek")
+            PhotosPicker(selection: $pickedPhotos, maxSelectionCount: Self.maxPhotos,
+                         selectionBehavior: .ordered, matching: .images) {
+                Image(systemName: "photo.on.rectangle")
                     .font(.body)
                     .foregroundStyle(Room.sageDeep)
                     .frame(width: 36, height: 36)
@@ -226,15 +257,15 @@ struct ChatScreen: View {
                     ForEach(runs) { run in
                         MessageRunView(run: run, reduceMotion: reduceMotion).id(run.id)
                     }
-                    if store.partnerTyping {
-                        TypingBubble()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 12)
-                            .wlTransition(.asymmetric(
-                                insertion: .opacity.combined(with: .scale(scale: 0.8, anchor: .bottomLeading)),
-                                removal: .opacity
-                            ), reduceMotion: reduceMotion)
-                    }
+                    // Always holds its place: the dots fade in and out instead of the
+                    // transcript growing and shrinking under the reader (that shift was
+                    // the jump when she stopped typing without sending).
+                    TypingBubble(active: store.partnerTyping)
+                        .opacity(store.partnerTyping ? 1 : 0)
+                        .scaleEffect(store.partnerTyping || reduceMotion ? 1 : 0.8, anchor: .bottomLeading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 12)
+                        .accessibilityHidden(!store.partnerTyping)
                     // The true end of the conversation: what "scroll to the newest" aims at.
                     // In sight (give or take a short stretch) means the reader is at the bottom.
                     Color.clear
@@ -282,12 +313,12 @@ struct ChatScreen: View {
             .onChange(of: newestMessageID) { _, _ in
                 guard let last = store.messages.last else { return }
                 if !last.isMine && !atBottom { missed += 1; return }
+                // At the bottom, iOS 18's anchor already keeps the newest in sight;
+                // scrolling as well only added a small overshoot and settle.
+                if atBottom && Self.anchorsSizeChanges { return }
                 scrollToBottom(proxy)
             }
             .onChange(of: atBottom) { _, bottom in if bottom { missed = 0 } }
-            .onChange(of: store.partnerTyping) { _, typing in
-                if typing && atBottom { scrollToBottom(proxy) }
-            }
             // The keyboard opening or closing (and the tab bar coming back) resizes the
             // transcript. iOS 18 keeps the bottom by itself; scrolling as well made the two
             // fight (the up-down jitter). Only bring the newest into sight when it was not.
@@ -303,9 +334,10 @@ struct ChatScreen: View {
 
     private static let bottomID = "watchlink.transcript.bottom"
 
-    /// iOS 18 made `defaultScrollAnchor` hold its edge through size changes.
+    /// iOS 18 made `defaultScrollAnchor` hold its edge through size changes, and
+    /// the exact-height transcript lets it do so without a flash.
     static var anchorsSizeChanges: Bool {
-        if #available(iOS 18, *) { return true }
+        if #available(iOS 18, *) { return !TranscriptStack<EmptyView>.forceLazy }
         return false
     }
 
@@ -320,9 +352,9 @@ struct ChatScreen: View {
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) {
                 proxy.scrollTo(Self.bottomID, anchor: .bottom)
             }
-            // The first pass can land on LazyVStack's estimate (and the reply bar or
-            // keyboard may still be settling): land on the true bottom. A no-op when
-            // the first pass was right.
+            // iOS 17: the first pass can land on LazyVStack's estimate (and the reply
+            // bar or keyboard may still be settling): land on the true bottom.
+            guard !Self.anchorsSizeChanges else { return }
             try? await Task.sleep(for: .milliseconds(420))
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) {
@@ -865,7 +897,7 @@ private struct TranscriptStack<Content: View>: View {
     }
 
     /// Debug-only comparison switch for the steadiness probe.
-    private static var forceLazy: Bool {
+    static var forceLazy: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains("-WLLazyTranscript")
         #else
@@ -1030,6 +1062,8 @@ private struct ReplyBar: View {
 
 /// Three soft dots while the partner writes.
 private struct TypingBubble: View {
+    /// Hidden dots don't animate.
+    var active = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Still dots: Reduce Motion, or the UI tour (it waits for an idle screen,
@@ -1042,7 +1076,7 @@ private struct TypingBubble: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { timeline in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: still || !active)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { index in

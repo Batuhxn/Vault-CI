@@ -103,16 +103,18 @@ struct CameraCapture: View {
                 }
             }
             ZStack {
-                Button { camera.capture() } label: {
-                    ZStack {
-                        Circle().stroke(.white, lineWidth: 4).frame(width: 74, height: 74)
-                        Circle().fill(.white).frame(width: 60, height: 60)
-                            .scaleEffect(camera.capturing ? 0.85 : 1)
+                if camera.status == .ready || camera.status == .starting {
+                    Button { camera.capture() } label: {
+                        ZStack {
+                            Circle().stroke(.white, lineWidth: 4).frame(width: 74, height: 74)
+                            Circle().fill(.white).frame(width: 60, height: 60)
+                                .scaleEffect(camera.capturing ? 0.85 : 1)
+                        }
                     }
+                    .disabled(camera.status != .ready || camera.capturing || camera.shots.count >= Self.maxShots)
+                    .opacity(camera.shots.count >= Self.maxShots ? 0.4 : 1)
+                    .accessibilityLabel("Fotoğraf çek")
                 }
-                .disabled(camera.status != .ready || camera.capturing || camera.shots.count >= Self.maxShots)
-                .opacity(camera.shots.count >= Self.maxShots ? 0.4 : 1)
-                .accessibilityLabel("Fotoğraf çek")
 
                 HStack {
                     Spacer()

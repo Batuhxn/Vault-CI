@@ -111,6 +111,11 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
     /// How far the visible bottom is from the end of the content; kept when the
     /// visible height changes (keyboard, composer, tab bar) so the content moves with it.
     private var distanceFromBottom: CGFloat = 0
+    /// At the very bottom by the reader's own doing: every later change in size (a new row,
+    /// a row measuring itself, the keyboard) lands on the true bottom again. Only the
+    /// reader scrolling away clears it.
+    private var stickToBottom = true
+    private var contentSizeObservation: NSKeyValueObservation?
     private var lastHeight: CGFloat = 0
     private var didInitialScroll = false
     private(set) var atBottom = true
@@ -155,6 +160,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
         collectionView.delegate = self
         collectionView.register(TranscriptCell.self, forCellWithReuseIdentifier: TranscriptCell.reuseID)
         view.addSubview(collectionView)
+        contentSizeObservation = collectionView.observe(\.contentSize, options: [.old, .new]) { [weak self] _, change in
+            guard change.oldValue != change.newValue else { return }
+            MainActor.assumeIsolated { self?.holdBottom() }
+        }
 
         dataSource = ChatLayoutDiffableDataSource(collectionView: collectionView) { [weak self] collectionView, indexPath, id in
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: TranscriptCell.reuseID, for: indexPath) as! TranscriptCell
@@ -215,9 +224,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
         } else {
             dataSource.apply(snapshot, animatingDifferences: !UIAccessibility.isReduceMotionEnabled,
                              commitAlongsideUpdates: commit) { [weak self] in
-                // Our own message always comes into sight; theirs only when we were at the bottom
-                // (the layout keeps the bottom then by itself).
-                if mineAdded && !wasAtBottom { self?.scrollToBottom(animated: true) }
+                // Our own message always comes into sight; theirs only when we were at the bottom.
+                if mineAdded && !wasAtBottom { self?.scrollToBottom(animated: true) } else { self?.holdBottom() }
             }
         }
     }
@@ -245,10 +253,19 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
         // The visible height changed (keyboard, composer, tab bar): this runs inside
         // that change's animation, so moving the content here moves it in step.
         if height != lastHeight, lastHeight > 0, !collectionView.isTracking {
-            let target = maxOffset() - distanceFromBottom
+            let target = stickToBottom ? maxOffset() : maxOffset() - distanceFromBottom
             collectionView.contentOffset.y = max(minOffset(), min(target, maxOffset()))
         }
         lastHeight = height
+    }
+
+    /// Rows measure themselves after they arrive; while stuck to the bottom, follow them.
+    private func holdBottom() {
+        guard stickToBottom, didInitialScroll, !collectionView.isTracking, !collectionView.isDecelerating else { return }
+        let target = maxOffset()
+        if abs(collectionView.contentOffset.y - target) > 0.5 {
+            collectionView.contentOffset.y = target
+        }
     }
 
     private func contentHeight() -> CGFloat { layout.collectionViewContentSize.height }
@@ -259,6 +276,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
 
     func scrollToBottom(animated: Bool) {
         guard collectionView != nil else { return }
+        stickToBottom = true
         let target = CGPoint(x: 0, y: maxOffset())
         guard abs(collectionView.contentOffset.y - target.y) > 0.5 else { return }
         if animated {
@@ -272,8 +290,17 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
     }
 
     func jump(to messageID: UUID) {
+        stickToBottom = false
         guard let index = order.firstIndex(of: TranscriptRow.messageID(messageID)) else { return }
         collectionView.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredVertically, animated: true)
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        stickToBottom = max(0, maxOffset() - scrollView.contentOffset.y) < 12
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { stickToBottom = max(0, maxOffset() - scrollView.contentOffset.y) < 12 }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -281,6 +308,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
         // Only a real scroll moves the remembered distance; a height change about to be
         // compensated in viewDidLayoutSubviews must not overwrite it first.
         if scrollView.bounds.height == lastHeight || lastHeight == 0 { distanceFromBottom = distance }
+        // Only the reader's own scrolling decides whether we follow the bottom.
+        if scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating {
+            stickToBottom = distance < 12
+        }
         let bottom = distance < 60
         if bottom != atBottom {
             atBottom = bottom

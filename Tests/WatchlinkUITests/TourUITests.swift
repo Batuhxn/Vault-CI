@@ -107,8 +107,6 @@ final class TourUITests: XCTestCase {
                 shot(prefix, "editing")
                 _ = tapIfExists(app.buttons["Gönder"])
                 sleep(2)
-                app.swipeDown()
-                sleep(1)
                 shot(prefix, "edited")
             } else {
                 app.tap()

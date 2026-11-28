@@ -209,6 +209,8 @@ struct ChatScreen: View {
             draft = draftBeforeEdit
             draftBeforeEdit = ""
             sentCount += 1
+            // The edit is done: the keyboard goes back down unless something was waiting in the field.
+            if draft.isEmpty { composing = false }
         } else {
             sendProblem = store.canEdit(target) ? "Mesaj düzenlenemedi." : "Düzenleme süresi doldu (15 dakika)."
         }

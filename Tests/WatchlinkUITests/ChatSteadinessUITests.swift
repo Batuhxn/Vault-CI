@@ -5,9 +5,17 @@ import XCTest
 /// CI records the simulator screen while this runs; `STEADY mark` lines carry
 /// wall-clock times so the video can be cut per phase and the motion measured.
 final class ChatSteadinessUITests: XCTestCase {
-    func testChatMoments() {
+    func testChatMoments() { run(variant: "plain", extra: []) }
+
+    /// The same moments on the lazy transcript (iOS 17's), for comparison.
+    func testChatMomentsLazy() { run(variant: "lazy", extra: ["-WLLazyTranscript"]) }
+
+    private var variant = ""
+
+    private func run(variant: String, extra: [String]) {
+        self.variant = variant
         let app = XCUIApplication()
-        app.launchArguments = ["-WLDemo", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"]
+        app.launchArguments = ["-WLDemo", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"] + extra
         app.launch()
         _ = app.staticTexts["Bu hafta"].waitForExistence(timeout: 15)
         app.tabBars.buttons["Sohbet"].tap()
@@ -34,6 +42,6 @@ final class ChatSteadinessUITests: XCTestCase {
     }
 
     private func mark(_ phase: String) {
-        print(String(format: "STEADY mark %@ %.3f", phase, Date().timeIntervalSince1970))
+        print(String(format: "STEADY mark %@-%@ %.3f", variant, phase, Date().timeIntervalSince1970))
     }
 }

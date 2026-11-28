@@ -857,11 +857,20 @@ private struct TranscriptStack<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        if #available(iOS 18, *) {
+        if #available(iOS 18, *), !Self.forceLazy {
             VStack(spacing: 0) { content }
         } else {
             LazyVStack(spacing: 0) { content }
         }
+    }
+
+    /// Debug-only comparison switch for the steadiness probe.
+    private static var forceLazy: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-WLLazyTranscript")
+        #else
+        return false
+        #endif
     }
 }
 

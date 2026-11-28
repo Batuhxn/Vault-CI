@@ -137,6 +137,7 @@ jobs:
             kill -INT "$rec" 2>/dev/null || true
             wait "$rec" 2>/dev/null || true
             grep -o "STEADY .*" "$RUNNER_TEMP/steady-$slug.log" | sort -u >> "$RUNNER_TEMP/video/chat-$slug.txt" || true
+            cp "$RUNNER_TEMP/steady-$slug.log" "$RUNNER_TEMP/video/" || true
             cat "$RUNNER_TEMP/video/chat-$slug.txt"
             xcodebuild test-without-building -project Vault.xcodeproj -scheme Vault-App -configuration Debug \
               -destination "id=$device" \

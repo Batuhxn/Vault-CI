@@ -18,6 +18,8 @@ struct MailDigestSheet: View {
     /// When the owner's script last reached the relay; `checked` once the relay answered.
     @State private var seen: Date?
     @State private var script: Int?
+    /// Why the owner's last hourly run failed (from the relay), until a digest arrives.
+    @State private var failure: (reason: String, at: Date)?
     @State private var checked = false
     @State private var busy = false
     @State private var status: String?
@@ -53,8 +55,10 @@ struct MailDigestSheet: View {
         return script < MailDigestClient.scriptVersion
     }
 
+    private var failed: Bool { connected && checked && !busy && !outdated && failure != nil }
+
     private var stale: Bool {
-        guard connected, checked, !busy, !outdated else { return false }
+        guard connected, checked, !busy, !outdated, failure == nil else { return false }
         guard let seen else { return true }
         return Date().timeIntervalSince(seen) > 4 * 60 * 60
     }
@@ -63,12 +67,22 @@ struct MailDigestSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if outdated || stale {
+                if outdated || failed || stale {
                     Section {
                         if outdated {
                             Label("Mail özeti güncellendi. Yeni hâline geçmek için bir kez yeniden bağla.",
                                   systemImage: "arrow.triangle.2.circlepath")
                                 .foregroundStyle(Room.noticeInk)
+                        } else if let failure {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label("Özet hazırlanamadı. Bir sonraki saatte yeniden denenecek.",
+                                      systemImage: "exclamationmark.triangle")
+                                    .foregroundStyle(Room.noticeInk)
+                                Text("Sebep: \(failure.reason) (\(failure.at.formatted(.relative(presentation: .named))))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
                         } else {
                             Label("Özet birkaç saattir güncellenmedi. Yeniden bağlamak genelde düzeltir.",
                                   systemImage: "exclamationmark.triangle")
@@ -328,6 +342,7 @@ struct MailDigestSheet: View {
             draft = latest
             seen = answer.seen
             script = answer.script
+            failure = answer.failure
             checked = true
         } catch {
             status = "Mail özeti alınamadı. Bağlantını kontrol edip yeniden dene."

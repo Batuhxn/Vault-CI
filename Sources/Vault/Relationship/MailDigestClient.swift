@@ -96,12 +96,14 @@ struct MailDigestClient {
     /// The script version this app expects (WATCHLINK_SCRIPT_VERSION in the Apps Script).
     /// An hourly trigger stays on the version it was created under, so an older one
     /// means the owner should reconnect.
-    static let scriptVersion = 7
+    static let scriptVersion = 8
 
     struct Draft {
         var digest: MailDigest?
         /// When the owner's script last checked in; nil when the relay holds no mailbox.
         var seen: Date?
+        /// Why the owner's last run failed, and when (nil once a digest arrives).
+        var failure: (reason: String, at: Date)?
         /// The script version at that check-in (0: older than versioning, -1: reconnected,
         /// the new script has not checked in yet).
         var script: Int?
@@ -113,6 +115,11 @@ struct MailDigestClient {
         result.seen = response.value(forHTTPHeaderField: "x-watchlink-seen")
             .flatMap(TimeInterval.init).map { Date(timeIntervalSince1970: $0) }
         result.script = response.value(forHTTPHeaderField: "x-watchlink-script").flatMap { Int($0) }
+        if let encoded = response.value(forHTTPHeaderField: "x-watchlink-error"),
+           let reason = Self.decodeBase64url(encoded).flatMap({ String(data: $0, encoding: .utf8) }) {
+            let at = response.value(forHTTPHeaderField: "x-watchlink-error-at").flatMap(TimeInterval.init) ?? 0
+            result.failure = (reason, Date(timeIntervalSince1970: at))
+        }
         guard response.statusCode == 200 else { return result }
         guard let key = try loadKey() else { throw ClientError.unavailableKey }
         result.digest = try Self.open(data, ownerID: ownerID, with: key)

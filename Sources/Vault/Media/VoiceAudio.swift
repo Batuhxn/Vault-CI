@@ -120,6 +120,20 @@ final class VoicePlayer {
     private(set) var playingID: String?
     /// 0...1 through the current message.
     private(set) var progress: Double = 0
+    /// Playback speed (1, 1.5 or 2); remembered between messages and launches.
+    private(set) var rate: Float = {
+        let saved = UserDefaults.standard.float(forKey: "wl.voice.rate")
+        return VoicePlayer.rates.contains(saved) ? saved : 1
+    }()
+    static let rates: [Float] = [1, 1.5, 2]
+
+    /// 1× → 1.5× → 2× → 1×, applied to the message playing now too.
+    func nextRate() {
+        let index = Self.rates.firstIndex(of: rate) ?? 0
+        rate = Self.rates[(index + 1) % Self.rates.count]
+        UserDefaults.standard.set(rate, forKey: "wl.voice.rate")
+        player?.rate = rate
+    }
 
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var ticker: Task<Void, Never>?
@@ -132,6 +146,8 @@ final class VoicePlayer {
             try session.setCategory(.playback, mode: .spokenAudio)
             try session.setActive(true)
             let player = try AVAudioPlayer(data: data)
+            player.enableRate = true
+            player.rate = rate
             guard player.play() else { throw CocoaError(.fileReadUnknown) }
             self.player = player
             playingID = id

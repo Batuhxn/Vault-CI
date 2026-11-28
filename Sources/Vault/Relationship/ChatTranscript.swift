@@ -42,7 +42,8 @@ struct TranscriptRow: Equatable {
                     highlighted: highlighted == message.id)))
             }
         }
-        rows.append(TranscriptRow(id: typingID, kind: .typing(typing)))
+        // Like iMessage: the dots are a row only while she types, and give way to her message.
+        if typing { rows.append(TranscriptRow(id: typingID, kind: .typing(true))) }
         return rows
     }
 }

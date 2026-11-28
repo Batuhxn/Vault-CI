@@ -1,3 +1,4 @@
+import Photos
 import PhotosUI
 import SwiftUI
 
@@ -16,6 +17,7 @@ struct ChatScreen: View {
     let onMoonFrame: (CGRect) -> Void
 
     @State private var draft = ""
+    @State private var restoringDraft = false
     @State private var sendProblem: String?
     @State private var sentCount = 0
     @State private var pickedPhotos: [PhotosPickerItem] = []
@@ -97,6 +99,10 @@ struct ChatScreen: View {
         .onAppear {
             visible = true
             store.setViewing(scenePhase == .active)
+            if draft.isEmpty, let saved = UserDefaults.standard.string(forKey: draftKey), !saved.isEmpty {
+                restoringDraft = true
+                draft = saved
+            }
         }
         .onDisappear {
             visible = false
@@ -109,7 +115,13 @@ struct ChatScreen: View {
             if phase != .active && recorder.isRecording { recorder.cancel() }
         }
         .onChange(of: draft) { _, text in
-            store.setTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            // A restored draft is not typing: she should not see dots just because the chat opened.
+            if restoringDraft { restoringDraft = false } else {
+                store.setTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            // The half-written message waits on this phone for the next visit.
+            if text.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
+            else { UserDefaults.standard.set(text, forKey: draftKey) }
         }
         .alert("Mesaj gönderilemedi", isPresented: Binding(get: { sendProblem != nil }, set: { if !$0 { sendProblem = nil } })) {
             Button("Tamam", role: .cancel) { }
@@ -140,6 +152,11 @@ struct ChatScreen: View {
                 }
                 .accessibilityLabel("Kapat")
                 .padding()
+                if let viewerImage {
+                    PhotoActions(image: viewerImage)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 24)
+                }
             }
         }
         .fullScreenCover(isPresented: $cameraOpen) {
@@ -148,6 +165,8 @@ struct ChatScreen: View {
             }
         }
     }
+
+    private var draftKey: String { "wl.draft.\(store.pair.id)" }
 
     /// In the chosen order; one sealed message each. Says how many could not be prepared.
     private func sendPhotos(_ photos: [Data], expected: Int) async {
@@ -599,15 +618,9 @@ struct TranscriptRowView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 120)
             case .typing(let typing):
-                // Always holds its place: the dots fade in and out instead of the
-                // transcript growing and shrinking under the reader.
                 TypingBubble(active: typing)
-                    .opacity(typing ? 1 : 0)
-                    .scaleEffect(typing || reduceMotion ? 1 : 0.8, anchor: .bottomLeading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 12)
-                    .accessibilityHidden(!typing)
-                    .animation(RelationshipMotion.resolve(RelationshipMotion.soft, reduceMotion: reduceMotion), value: typing)
             case .message(let message, let position, let dayBreak, let footer, let firstInRun, _):
                 VStack(alignment: message.isMine ? .trailing : .leading, spacing: 0) {
                     if let dayBreak {
@@ -713,6 +726,24 @@ struct ConversationBubble: View {
             .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
     }
 
+    private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    /// Web links become tappable (opened in Safari); no previews, nothing is fetched.
+    static func linked(_ text: String) -> AttributedString {
+        var attributed = AttributedString(text)
+        guard let detector = linkDetector else { return attributed }
+        let ns = text as NSString
+        for match in detector.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            guard let url = match.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                  let range = Range(match.range, in: text),
+                  let lower = AttributedString.Index(range.lowerBound, within: attributed),
+                  let upper = AttributedString.Index(range.upperBound, within: attributed) else { continue }
+            attributed[lower..<upper].link = url
+            attributed[lower..<upper].underlineStyle = .single
+        }
+        return attributed
+    }
+
     @ViewBuilder private func content(_ shape: UnevenRoundedRectangle) -> some View {
         switch message.kind {
         case .text:
@@ -724,9 +755,10 @@ struct ConversationBubble: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityHint("Alıntılanan mesaja gider")
                 }
-                Text(message.text)
+                Text(Self.linked(message.text))
                     .font(.body)
                     .foregroundStyle(Room.ink)
+                    .tint(Room.sageDeep)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -1028,6 +1060,19 @@ private struct VoiceBubble: View {
             .buttonStyle(Pressable(scale: RelationshipMotion.pressControl))
             WaveBars(levels: wave.map { Float($0) / 255 }, progress: playing ? player.progress : 0)
                 .frame(height: 26)
+            if playing {
+                // Speed, while playing (like WhatsApp): 1× → 1.5× → 2×.
+                Button { player.nextRate() } label: {
+                    Text(Self.rateLabel(player.rate))
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(Room.cream)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Room.sage, in: Capsule())
+                }
+                .buttonStyle(Pressable(scale: RelationshipMotion.pressControl))
+                .accessibilityLabel("Oynatma hızı \(Self.rateLabel(player.rate))")
+            }
             Text(voiceTime(playing ? seconds * player.progress : seconds))
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(Room.ink3)
@@ -1045,6 +1090,11 @@ private struct VoiceBubble: View {
         .accessibilityLabel("\(mine ? "Sesli mesajın" : "Sesli mesaj"), \(Int(seconds.rounded())) saniye")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { Task { await toggle() } }
+        .accessibilityAction(named: "Hızı değiştir") { VoicePlayer.shared.nextRate() }
+    }
+
+    static func rateLabel(_ rate: Float) -> String {
+        rate == 1 ? "1×" : rate == 2 ? "2×" : "1,5×"
     }
 
     private func toggle() async {
@@ -1259,5 +1309,50 @@ private final class LayoutAwareScrollView: UIScrollView {
     override func layoutSubviews() {
         super.layoutSubviews()
         onLayout?()
+    }
+}
+
+/// Under a photo opened full screen: save it to Photos, or share it.
+private struct PhotoActions: View {
+    let image: UIImage
+    @State private var saved = false
+    @State private var problem = false
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Button { save() } label: {
+                Label(saved ? "Kaydedildi" : "Kaydet", systemImage: saved ? "checkmark" : "square.and.arrow.down")
+            }
+            .disabled(saved)
+            ShareLink(item: Image(uiImage: image), preview: SharePreview("Fotoğraf", image: Image(uiImage: image))) {
+                Label("Paylaş", systemImage: "square.and.arrow.up")
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Room.nightText)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial, in: Capsule())
+        .environment(\.colorScheme, .dark)
+        .sensoryFeedback(.success, trigger: saved)
+        .alert("Fotoğraf kaydedilemedi", isPresented: $problem) {
+            Button("Tamam", role: .cancel) { }
+        } message: {
+            Text("Ayarlar → Watchlink → Fotoğraflar'dan izin verebilirsin.")
+        }
+    }
+
+    private func save() {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                Task { @MainActor in problem = true }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            } completionHandler: { ok, _ in
+                Task { @MainActor in if ok { saved = true } else { problem = true } }
+            }
+        }
     }
 }

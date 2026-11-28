@@ -27,6 +27,9 @@ struct MailDigestSheet: View {
     @State private var confirmDisconnect = false
     @State private var shared = false
     @State private var expanded: Set<Int> = []
+    /// Mails swiped away (or cleared): they stay hidden through the hourly refreshes.
+    @State private var hidden: Set<String> = MailDigestSheet.loadHidden()
+    @State private var confirmClear = false
     @State private var rules = ""
     @State private var rulesStatus: String?
     @FocusState private var editingRules: Bool
@@ -121,7 +124,7 @@ struct MailDigestSheet: View {
 
     @ViewBuilder
     private var digest: some View {
-        if let draft {
+        if let draft = visibleDraft {
             let important = draft.important
             let other = draft.other
             if !important.isEmpty {
@@ -150,6 +153,17 @@ struct MailDigestSheet: View {
                     .confirmationDialog("Bunu sohbete gönder?", isPresented: $confirmShare, titleVisibility: .visible) {
                         Button("Paylaş") { share() }
                     }
+                if !draft.items.isEmpty {
+                    Button("Tümünü temizle", role: .destructive) { confirmClear = true }
+                        .confirmationDialog("Listedeki mailler gizlensin mi?", isPresented: $confirmClear, titleVisibility: .visible) {
+                            Button("Tümünü temizle", role: .destructive) { hide(draft.items) }
+                        } message: {
+                            Text("Yeni gelen mailler yine görünür.")
+                        }
+                }
+                if !hidden.isEmpty {
+                    Button("Gizlenenleri geri getir") { restoreHidden() }
+                }
                 if let status { Text(status).foregroundStyle(.secondary) }
                 Button("Yenile") { Task { await refresh() } }
                     .disabled(busy)
@@ -179,6 +193,15 @@ struct MailDigestSheet: View {
     }
 
     private func row(_ item: MailItem, key: Int) -> some View {
+        rowButton(item, key: key)
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive) { hide([item]) } label: {
+                    Label("Gizle", systemImage: "eye.slash")
+                }
+            }
+    }
+
+    private func rowButton(_ item: MailItem, key: Int) -> some View {
         Button {
             withAnimation(.snappy) {
                 if expanded.contains(key) { expanded.remove(key) } else { expanded.insert(key) }
@@ -386,8 +409,43 @@ struct MailDigestSheet: View {
         }
     }
 
+    // MARK: Hidden mails
+
+    /// The digest without the mails swiped away.
+    private var visibleDraft: MailDigest? {
+        draft.map { MailDigest(items: $0.items.filter { !hidden.contains(Self.fingerprint($0)) }, atlanan: $0.atlanan) }
+    }
+
+    /// Who sent it and what it says, loosely: the same mail keeps it from one refresh to the next.
+    static func fingerprint(_ item: MailItem) -> String {
+        let text = ((item.kaynak ?? "") + "|" + item.baslik).lowercased()
+        return String(text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "|" })
+    }
+
+    private static let hiddenKey = "wl.mail.hidden"
+
+    static func loadHidden() -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
+    }
+
+    private func hide(_ items: [MailItem]) {
+        withAnimation(.snappy) {
+            hidden.formUnion(items.map(Self.fingerprint))
+            expanded = []
+        }
+        // A digest covers a week: what is no longer in it need not be remembered for long.
+        let current = Set((draft?.items ?? []).map(Self.fingerprint))
+        let kept = Array(hidden.filter { current.contains($0) }) + Array(hidden.filter { !current.contains($0) }.prefix(200))
+        UserDefaults.standard.set(Array(kept), forKey: Self.hiddenKey)
+    }
+
+    private func restoreHidden() {
+        withAnimation(.snappy) { hidden = [] }
+        UserDefaults.standard.removeObject(forKey: Self.hiddenKey)
+    }
+
     @MainActor private func share() {
-        guard let draft, !shared else { return }
+        guard let draft = visibleDraft, !shared else { return }
         switch store.send(draft.shareText) {
         case .success:
             shared = true

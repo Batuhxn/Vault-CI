@@ -70,6 +70,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UIRequiresFullScreen: "YES"
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Seçtiğin takvimlerin (örneğin Blackboard) önümüzdeki iki haftasını şifreleyip sadece partnerinle paylaşmak için."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Partnerinin gönderdiği fotoğrafı kaydetmek istediğinde Fotoğraflar'a ekler."
         INFOPLIST_KEY_NSCameraUsageDescription: "Partnerine fotoğraf çekip göndermek için kamerayı kullanır. Fotoğraflar telefonunda şifrelenir, sadece partnerin görebilir."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Sesli mesaj kaydetmek için mikrofonu kullanır. Kayıt telefonunda şifrelenir, sadece partnerin dinleyebilir."
         # Export compliance (answered for build 7): standard algorithms only - TLS

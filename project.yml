@@ -24,6 +24,10 @@ packages:
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk
     from: "11.0.0"
+  # The chat transcript's layout (keeps the bottom in place through inserts and the keyboard).
+  ChatLayout:
+    url: https://github.com/ekazaev/ChatLayout
+    exactVersion: "2.5.2"
 
 settings:
   base:
@@ -49,6 +53,8 @@ targets:
         product: FirebaseAuth
       - package: Firebase
         product: FirebaseFirestore
+      - package: ChatLayout
+        product: ChatLayout
       # Opens pushes on the phone (end-to-end encrypted previews).
       - target: WatchlinkNotify
     settings:

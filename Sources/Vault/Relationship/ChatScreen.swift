@@ -26,8 +26,10 @@ struct ChatScreen: View {
     @State private var atBottom = true
     /// Partner messages that arrived while reading further up (the dot on "to the newest").
     @State private var missed = 0
-    /// The one pending "scroll to the newest": a newer request replaces it instead of racing it.
-    @State private var scrollTask: Task<Void, Never>?
+    /// Scroll commands into the UIKit transcript.
+    @State private var commands = TranscriptCommands()
+    /// A photo opened from the transcript, shown full screen.
+    @State private var viewerImage: UIImage?
     /// The quoted message just jumped to, glowing for a moment.
     @State private var highlighted: UUID?
     /// Voice: hold the mic to record, release to send, slide left to cancel.
@@ -42,8 +44,8 @@ struct ChatScreen: View {
     /// The message being answered (shown above the composer until sent or dismissed).
     @State private var replyTarget: LocalMessage?
     private static let cancelDistance: CGFloat = 90
-    /// Swipes that start this close to the left edge go back; anywhere else on a bubble they reply.
-    static let backEdge: CGFloat = 22
+    /// Swipes that start this close to the left edge go back; anywhere else on a row they reply.
+    static let backEdge: CGFloat = TranscriptController.backEdge
     @FocusState private var composing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -126,6 +128,18 @@ struct ChatScreen: View {
                     if let data = try? await item.loadTransferable(type: Data.self) { photos.append(data) }
                 }
                 await sendPhotos(photos, expected: items.count)
+            }
+        }
+        .fullScreenCover(isPresented: Binding(get: { viewerImage != nil }, set: { if !$0 { viewerImage = nil } })) {
+            ZStack(alignment: .topTrailing) {
+                Room.night.ignoresSafeArea()
+                if let viewerImage { ZoomablePhoto(image: viewerImage) { self.viewerImage = nil } }
+                Button { viewerImage = nil } label: {
+                    Image(systemName: "xmark").font(.body.weight(.semibold))
+                        .foregroundStyle(Room.nightText).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Kapat")
+                .padding()
             }
         }
         .fullScreenCover(isPresented: $cameraOpen) {
@@ -241,141 +255,71 @@ struct ChatScreen: View {
     }
 
     @ViewBuilder private var transcript: some View {
-        let runs = MessageRun.group(store.messages)
+        let rows = TranscriptRow.rows(messages: store.messages, typing: store.partnerTyping, highlighted: highlighted)
         let newestMessageID = store.messages.last?.id
         let animation = RelationshipMotion.resolve(RelationshipMotion.soft, reduceMotion: reduceMotion)
-        ScrollViewReader { proxy in
-            ScrollView {
-                TranscriptStack {
-                    if runs.isEmpty {
-                        Text("İlk söz senin.")
-                            .wlWhisper(size: 17)
-                            .foregroundStyle(Room.ink3)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 120)
-                    }
-                    ForEach(runs) { run in
-                        MessageRunView(run: run, reduceMotion: reduceMotion).id(run.id)
-                    }
-                    // Always holds its place: the dots fade in and out instead of the
-                    // transcript growing and shrinking under the reader (that shift was
-                    // the jump when she stopped typing without sending).
-                    TypingBubble(active: store.partnerTyping)
-                        .opacity(store.partnerTyping ? 1 : 0)
-                        .scaleEffect(store.partnerTyping || reduceMotion ? 1 : 0.8, anchor: .bottomLeading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 12)
-                        .accessibilityHidden(!store.partnerTyping)
-                    // The true end of the conversation: what "scroll to the newest" aims at.
-                    // In sight (give or take a short stretch) means the reader is at the bottom.
-                    Color.clear
-                        .frame(height: 1)
-                        .id(Self.bottomID)
-                        .background(alignment: .bottom) {
-                            Color.clear.frame(height: 90).modifier(BottomSentinel(atBottom: $atBottom))
-                        }
-                }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 12)
-                // Animate the rows, not the scroll view: bubbles glide in while the
-                // scroll position itself is never interpolated against the anchor.
-                // Either arrival order: presence can end before the message snapshot.
-                .animation(animation, value: store.partnerTyping)
-                .animation(animation, value: newestMessageID)
-            }
-            // Starts at the newest message; on iOS 18+ also stays there while the
-            // content or the visible area changes (new bubbles, keyboard, composer).
-            .defaultScrollAnchor(.bottom)
-            .scrollDismissesKeyboard(.interactively)
-            .environment(\.bubbleContext, BubbleContext(
-                partnerName: store.partnerName.isEmpty ? partner.displayName : store.partnerName,
-                canAct: store.canSend,
-                highlighted: highlighted,
-                react: { id, emoji in store.react(to: id, emoji: emoji) },
-                reply: { message in
-                    replyTarget = message
-                    composing = true
-                },
-                jump: { id in jump(to: id, in: runs, proxy: proxy) }))
-            .overlay(alignment: .bottomTrailing) {
-                ZStack {
-                    if !atBottom && !runs.isEmpty {
-                        ToNewestButton(missed: missed) { scrollToBottom(proxy) }
-                            .wlTransition(.opacity.combined(with: .scale(scale: 0.7)), reduceMotion: reduceMotion)
-                    }
-                }
-                .padding(.trailing, 14)
-                .padding(.bottom, 10)
-                .animation(animation, value: atBottom)
-            }
-            // Follow the newest message: always for our own sends, and for the partner's
-            // only when already at the bottom (reading older messages is never interrupted).
-            .onChange(of: newestMessageID) { _, _ in
-                guard let last = store.messages.last else { return }
-                if !last.isMine && !atBottom { missed += 1; return }
-                // At the bottom, iOS 18's anchor already keeps the newest in sight;
-                // scrolling as well only added a small overshoot and settle.
-                if atBottom && Self.anchorsSizeChanges { return }
-                scrollToBottom(proxy)
-            }
-            .onChange(of: atBottom) { _, bottom in if bottom { missed = 0 } }
-            // The keyboard opening or closing (and the tab bar coming back) resizes the
-            // transcript. iOS 18 keeps the bottom by itself; scrolling as well made the two
-            // fight (the up-down jitter). Only bring the newest into sight when it was not.
-            .onChange(of: composing) { _, isComposing in
-                if Self.anchorsSizeChanges {
-                    if isComposing && !atBottom { scrollToBottom(proxy) }
-                } else if isComposing || atBottom {
-                    scrollToBottom(proxy)
+        let partnerName = store.partnerName.isEmpty ? partner.displayName : store.partnerName
+        let context = BubbleContext(
+            partnerName: partnerName,
+            canAct: store.canSend,
+            react: { id, emoji in store.react(to: id, emoji: emoji) },
+            reply: { message in
+                replyTarget = message
+                composing = true
+            },
+            jump: { id in jump(to: id) },
+            openPhoto: { image in viewerImage = image })
+        let reduceMotion = reduceMotion
+        ChatTranscript(
+            rows: rows,
+            contextKey: "\(partnerName)|\(store.canSend)|\(reduceMotion)",
+            commands: commands,
+            canReply: store.canSend,
+            content: { row in
+                var rowContext = context
+                if case .message(let message, _, _, _, _, true) = row.kind { rowContext.highlighted = message.id }
+                return AnyView(TranscriptRowView(row: row, reduceMotion: reduceMotion)
+                    .environment(\.bubbleContext, rowContext)
+                    .environment(store))
+            },
+            onReply: { message in
+                replyTarget = message
+                composing = true
+            },
+            onBack: back,
+            onBottomChange: { atBottom = $0 })
+        .overlay(alignment: .bottomTrailing) {
+            ZStack {
+                if !atBottom && !rows.isEmpty {
+                    ToNewestButton(missed: missed) { commands.scrollToBottom() }
+                        .wlTransition(.opacity.combined(with: .scale(scale: 0.7)), reduceMotion: reduceMotion)
                 }
             }
+            .padding(.trailing, 14)
+            .padding(.bottom, 10)
+            .animation(animation, value: atBottom)
         }
-    }
-
-    private static let bottomID = "watchlink.transcript.bottom"
-
-    /// iOS 18 made `defaultScrollAnchor` hold its edge through size changes, and
-    /// the exact-height transcript lets it do so without a flash.
-    static var anchorsSizeChanges: Bool {
-        if #available(iOS 18, *) { return !TranscriptStack<EmptyView>.forceLazy }
-        return false
-    }
-
-    /// Waits a beat so the new bubble is laid out (iOS 17's LazyVStack measures it late),
-    /// then glides to the true bottom. One request at a time: a newer one cancels
-    /// the older, so two scrolls never pull against each other.
-    private func scrollToBottom(_ proxy: ScrollViewProxy) {
-        scrollTask?.cancel()
-        scrollTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(40))
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) {
-                proxy.scrollTo(Self.bottomID, anchor: .bottom)
-            }
-            // iOS 17: the first pass can land on LazyVStack's estimate (and the reply
-            // bar or keyboard may still be settling): land on the true bottom.
-            guard !Self.anchorsSizeChanges else { return }
-            try? await Task.sleep(for: .milliseconds(420))
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) {
-                proxy.scrollTo(Self.bottomID, anchor: .bottom)
-            }
+        // The transcript follows the newest message by itself (ours always, theirs at the
+        // bottom); here only the dot for what arrived while reading further up.
+        .onChange(of: newestMessageID) { _, _ in
+            guard let last = store.messages.last else { return }
+            if !last.isMine && !atBottom { missed += 1 }
+        }
+        .onChange(of: atBottom) { _, bottom in if bottom { missed = 0 } }
+        // The keyboard lifts the content with it; only bring the newest into sight
+        // when starting to write from further up.
+        .onChange(of: composing) { _, isComposing in
+            if isComposing && !atBottom { commands.scrollToBottom() }
         }
     }
 
     /// Tapping a quote brings its message to the middle and lets it glow for a moment.
-    private func jump(to id: UUID, in runs: [MessageRun], proxy: ScrollViewProxy) {
-        guard let run = runs.first(where: { $0.messages.contains { $0.id == id } }) else { return }
-        scrollTask?.cancel()
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.4)) {
-            proxy.scrollTo(run.id, anchor: .center)
-        }
+    private func jump(to id: UUID) {
+        commands.jump(to: id)
         highlighted = id
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.4))
-            if highlighted == id {
-                withAnimation(RelationshipMotion.resolve(RelationshipMotion.soft, reduceMotion: reduceMotion)) { highlighted = nil }
-            }
+            if highlighted == id { highlighted = nil }
         }
     }
 
@@ -639,6 +583,62 @@ struct MessageRun: Identifiable, Equatable {
     }
 }
 
+/// One transcript row: a bubble with its run's day break above and footer below,
+/// the typing dots' fixed slot, or the empty-chat line.
+struct TranscriptRowView: View {
+    let row: TranscriptRow
+    let reduceMotion: Bool
+
+    var body: some View {
+        Group {
+            switch row.kind {
+            case .empty:
+                Text("İlk söz senin.")
+                    .wlWhisper(size: 17)
+                    .foregroundStyle(Room.ink3)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 120)
+            case .typing(let typing):
+                // Always holds its place: the dots fade in and out instead of the
+                // transcript growing and shrinking under the reader.
+                TypingBubble(active: typing)
+                    .opacity(typing ? 1 : 0)
+                    .scaleEffect(typing || reduceMotion ? 1 : 0.8, anchor: .bottomLeading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 12)
+                    .accessibilityHidden(!typing)
+                    .animation(RelationshipMotion.resolve(RelationshipMotion.soft, reduceMotion: reduceMotion), value: typing)
+            case .message(let message, let position, let dayBreak, let footer, let firstInRun, _):
+                VStack(alignment: message.isMine ? .trailing : .leading, spacing: 0) {
+                    if let dayBreak {
+                        Text(dayBreak)
+                            .wlWhisper()
+                            .foregroundStyle(Room.ink3)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 18)
+                            .padding(.bottom, 7)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    ConversationBubble(message: message, position: position)
+                    if let footer {
+                        Text(footer)
+                            .font(.caption)
+                            .foregroundStyle(message.delivery == .failed ? Room.blocking : Room.ink3)
+                            .padding(.horizontal, 6)
+                            .padding(.top, 4)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
+                .padding(.top, firstInRun ? 14 : 3)
+                // A reused cell never carries another message's state (photo, playback).
+                .id(message.id)
+            }
+        }
+        .padding(.horizontal, 14)
+    }
+}
+
+/// A whole run at once (Home's last-messages preview; the chat itself uses rows).
 struct MessageRunView: View {
     let run: MessageRun
     let reduceMotion: Bool
@@ -656,7 +656,6 @@ struct MessageRunView: View {
             }
             ForEach(Array(run.messages.enumerated()), id: \.element.id) { index, message in
                 ConversationBubble(message: message, position: run.position(of: index))
-                    .wlTransition(message.delivery == .failed ? .opacity : .letter(mine: message.isMine), reduceMotion: reduceMotion)
             }
             Text(run.footer)
                 .font(.caption)
@@ -677,12 +676,9 @@ struct ConversationBubble: View {
     let position: MessageRun.Position
     @Environment(\.bubbleContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Swipe right to reply: how far the bubble has followed the finger.
-    @State private var swipe: CGFloat = 0
 
     private static let radius: CGFloat = 20
     private static let joined: CGFloat = 7
-    private static let replyDistance: CGFloat = 56
     static let reactionChoices = ["❤️", "😂", "😮", "😢"]
 
     var body: some View {
@@ -711,37 +707,10 @@ struct ConversationBubble: View {
                 guard context.canAct else { return }
                 context.react(message.id, "❤️")
             }
-            .offset(x: swipe)
-            .background(alignment: .leading) {
-                Image(systemName: "arrowshape.turn.up.left.fill")
-                    .font(.footnote)
-                    .foregroundStyle(Room.sage)
-                    .opacity(Double(min(swipe / Self.replyDistance, 1)))
-                    .scaleEffect(swipe >= Self.replyDistance ? 1.15 : 0.85)
-                    .offset(x: -22)
-            }
-            .sensoryFeedback(.impact(weight: .light), trigger: swipe >= Self.replyDistance)
             .accessibilityAction(named: "Yanıtla") { context.reply(message) }
             .accessibilityAction(named: "Kalp bırak") { context.react(message.id, "❤️") }
             .containerRelativeFrame(.horizontal, alignment: message.isMine ? .trailing : .leading) { width, _ in width * 0.76 }
             .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
-            // Like WhatsApp: a rightward swipe anywhere across the message's row replies,
-            // not only on the bubble (a short message of mine leaves little to grab).
-            .contentShape(Rectangle())
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 18, coordinateSpace: .global)
-                    .onChanged { value in
-                        // The screen edge belongs to "back" (ChatScreen.backEdge).
-                        guard context.canAct, value.startLocation.x >= ChatScreen.backEdge,
-                              value.translation.width > 0,
-                              value.translation.width > abs(value.translation.height) * 1.6 else { return }
-                        swipe = min(value.translation.width * 0.7, Self.replyDistance + 14)
-                    }
-                    .onEnded { _ in
-                        if swipe >= Self.replyDistance { context.reply(message) }
-                        withAnimation(RelationshipMotion.resolve(RelationshipMotion.soft, reduceMotion: reduceMotion)) { swipe = 0 }
-                    }
-            )
     }
 
     @ViewBuilder private func content(_ shape: UnevenRoundedRectangle) -> some View {
@@ -810,41 +779,23 @@ private struct PhotoBubble: View {
     let photoID: String
     let shape: UnevenRoundedRectangle
     @Environment(WatchlinkStore.self) private var store
+    @Environment(\.bubbleContext) private var context
     @State private var image: UIImage?
-    @State private var fullScreen = false
-    @State private var seen = false
 
     var body: some View {
         ZStack {
             Room.linen
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
-            } else if seen {
-                // Only while really loading: an off-screen spinner would keep the app busy.
+            } else {
                 ProgressView().tint(Room.ink3)
             }
         }
         .frame(width: 220, height: 280)
         .clipShape(shape)
         .contentShape(shape)
-        .onTapGesture { if image != nil { fullScreen = true } }
-        .modifier(SeenInScroll(seen: $seen))
-        .task(id: seen ? photoID : "") {
-            guard seen else { return }
-            image = await store.image(for: photoID)
-        }
-        .fullScreenCover(isPresented: $fullScreen) {
-            ZStack(alignment: .topTrailing) {
-                Room.night.ignoresSafeArea()
-                if let image { ZoomablePhoto(image: image) { fullScreen = false } }
-                Button { fullScreen = false } label: {
-                    Image(systemName: "xmark").font(.body.weight(.semibold))
-                        .foregroundStyle(Room.nightText).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Kapat")
-                .padding()
-            }
-        }
+        .onTapGesture { if let image { context.openPhoto(image) } }
+        .task(id: photoID) { image = await store.image(for: photoID) }
     }
 }
 
@@ -882,61 +833,8 @@ struct BubbleContext {
     var reply: (LocalMessage) -> Void = { _ in }
     /// Scroll to a quoted message.
     var jump: (UUID) -> Void = { _ in }
-}
-
-/// iOS 18+: a plain VStack. Every row has its real height, so inserting a bubble
-/// never re-estimates the rows above it: that estimate made the whole transcript
-/// flash ~80 pt down for a frame and spring back (the jitter). 300 messages at most,
-/// and photos load only when they scroll in. iOS 17 keeps the LazyVStack.
-private struct TranscriptStack<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        if #available(iOS 18, *), !Self.forceLazy {
-            VStack(spacing: 0) { content }
-        } else {
-            LazyVStack(spacing: 0) { content }
-        }
-    }
-
-    /// Debug-only comparison switch for the steadiness probe.
-    static var forceLazy: Bool {
-        #if DEBUG
-        return ProcessInfo.processInfo.arguments.contains("-WLLazyTranscript")
-        #else
-        return false
-        #endif
-    }
-}
-
-/// The last stretch of the transcript: whether any of it is on screen.
-private struct BottomSentinel: ViewModifier {
-    @Binding var atBottom: Bool
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
-            content.onScrollVisibilityChange(threshold: 0.01) { visible in
-                if atBottom != visible { atBottom = visible }
-            }
-        } else {
-            content
-                .onAppear { atBottom = true }
-                .onDisappear { atBottom = false }
-        }
-    }
-}
-
-/// Flips once the view first scrolls into sight (iOS 18+), or appears (iOS 17's lazy stack).
-private struct SeenInScroll: ViewModifier {
-    @Binding var seen: Bool
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
-            content.onScrollVisibilityChange(threshold: 0.01) { visible in if visible && !seen { seen = true } }
-        } else {
-            content.onAppear { seen = true }
-        }
-    }
+    /// Show a photo full screen (presented by the chat screen, not the cell).
+    var openPhoto: (UIImage) -> Void = { _ in }
 }
 
 /// Shown while reading further up: back to the newest, with a dot when the partner wrote meanwhile.

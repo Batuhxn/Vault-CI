@@ -7,9 +7,6 @@ import XCTest
 final class ChatSteadinessUITests: XCTestCase {
     func testChatMoments() { run(variant: "plain", extra: []) }
 
-    /// The same moments on the lazy transcript (iOS 17's), for comparison.
-    func testChatMomentsLazy() { run(variant: "lazy", extra: ["-WLLazyTranscript"]) }
-
     private var variant = ""
 
     private func run(variant: String, extra: [String]) {

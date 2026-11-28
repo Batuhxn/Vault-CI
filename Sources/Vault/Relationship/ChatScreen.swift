@@ -215,7 +215,7 @@ struct ChatScreen: View {
         let animation = RelationshipMotion.resolve(RelationshipMotion.soft, reduceMotion: reduceMotion)
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 0) {
+                TranscriptStack {
                     if runs.isEmpty {
                         Text("İlk söz senin.")
                             .wlWhisper(size: 17)
@@ -236,12 +236,13 @@ struct ChatScreen: View {
                             ), reduceMotion: reduceMotion)
                     }
                     // The true end of the conversation: what "scroll to the newest" aims at.
-                    // Visible (or about to be) means the reader is at the bottom.
+                    // In sight (give or take a short stretch) means the reader is at the bottom.
                     Color.clear
                         .frame(height: 1)
                         .id(Self.bottomID)
-                        .onAppear { atBottom = true }
-                        .onDisappear { atBottom = false }
+                        .background(alignment: .bottom) {
+                            Color.clear.frame(height: 90).modifier(BottomSentinel(atBottom: $atBottom))
+                        }
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 12)
@@ -308,7 +309,7 @@ struct ChatScreen: View {
         return false
     }
 
-    /// Waits a beat so the new bubble is laid out (LazyVStack measures it late),
+    /// Waits a beat so the new bubble is laid out (iOS 17's LazyVStack measures it late),
     /// then glides to the true bottom. One request at a time: a newer one cancels
     /// the older, so two scrolls never pull against each other.
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
@@ -776,6 +777,7 @@ private struct PhotoBubble: View {
     @Environment(WatchlinkStore.self) private var store
     @State private var image: UIImage?
     @State private var fullScreen = false
+    @State private var seen = false
 
     var body: some View {
         ZStack {
@@ -790,7 +792,11 @@ private struct PhotoBubble: View {
         .clipShape(shape)
         .contentShape(shape)
         .onTapGesture { if image != nil { fullScreen = true } }
-        .task(id: photoID) { image = await store.image(for: photoID) }
+        .modifier(SeenInScroll(seen: $seen))
+        .task(id: seen ? photoID : "") {
+            guard seen else { return }
+            image = await store.image(for: photoID)
+        }
         .fullScreenCover(isPresented: $fullScreen) {
             ZStack(alignment: .topTrailing) {
                 Room.night.ignoresSafeArea()
@@ -840,6 +846,52 @@ struct BubbleContext {
     var reply: (LocalMessage) -> Void = { _ in }
     /// Scroll to a quoted message.
     var jump: (UUID) -> Void = { _ in }
+}
+
+/// iOS 18+: a plain VStack. Every row has its real height, so inserting a bubble
+/// never re-estimates the rows above it: that estimate made the whole transcript
+/// flash ~80 pt down for a frame and spring back (the jitter). 300 messages at most,
+/// and photos load only when they scroll in. iOS 17 keeps the LazyVStack.
+private struct TranscriptStack<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(iOS 18, *) {
+            VStack(spacing: 0) { content }
+        } else {
+            LazyVStack(spacing: 0) { content }
+        }
+    }
+}
+
+/// The last stretch of the transcript: whether any of it is on screen.
+private struct BottomSentinel: ViewModifier {
+    @Binding var atBottom: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollVisibilityChange(threshold: 0.01) { visible in
+                if atBottom != visible { atBottom = visible }
+            }
+        } else {
+            content
+                .onAppear { atBottom = true }
+                .onDisappear { atBottom = false }
+        }
+    }
+}
+
+/// Flips once the view first scrolls into sight (iOS 18+), or appears (iOS 17's lazy stack).
+private struct SeenInScroll: ViewModifier {
+    @Binding var seen: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollVisibilityChange(threshold: 0.01) { visible in if visible && !seen { seen = true } }
+        } else {
+            content.onAppear { seen = true }
+        }
+    }
 }
 
 /// Shown while reading further up: back to the newest, with a dot when the partner wrote meanwhile.

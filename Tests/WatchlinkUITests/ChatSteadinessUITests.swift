@@ -35,6 +35,20 @@ final class ChatSteadinessUITests: XCTestCase {
             sleep(4)
         }
 
+        // Swipe to reply from the empty space beside a short message of mine (WhatsApp-like).
+        let short = app.staticTexts["Üç"].firstMatch
+        if variant == "plain", short.waitForExistence(timeout: 3) {
+            let row = short.frame
+            let start = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: app.frame.width * 0.25, dy: row.midY))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 140, dy: 0)))
+            sleep(1)
+            XCTAssertTrue(app.staticTexts["Kendine yanıt"].waitForExistence(timeout: 3),
+                          "a swipe beside the bubble should start a reply")
+            _ = app.buttons["Yanıtı iptal et"].firstMatch.tap()
+            sleep(1)
+        }
+
         mark("keyboard-close")
         app.swipeDown()
         sleep(3)

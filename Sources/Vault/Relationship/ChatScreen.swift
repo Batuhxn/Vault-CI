@@ -720,6 +720,14 @@ struct ConversationBubble: View {
                     .scaleEffect(swipe >= Self.replyDistance ? 1.15 : 0.85)
                     .offset(x: -22)
             }
+            .sensoryFeedback(.impact(weight: .light), trigger: swipe >= Self.replyDistance)
+            .accessibilityAction(named: "Yanıtla") { context.reply(message) }
+            .accessibilityAction(named: "Kalp bırak") { context.react(message.id, "❤️") }
+            .containerRelativeFrame(.horizontal, alignment: message.isMine ? .trailing : .leading) { width, _ in width * 0.76 }
+            .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
+            // Like WhatsApp: a rightward swipe anywhere across the message's row replies,
+            // not only on the bubble (a short message of mine leaves little to grab).
+            .contentShape(Rectangle())
             .simultaneousGesture(
                 DragGesture(minimumDistance: 18, coordinateSpace: .global)
                     .onChanged { value in
@@ -734,11 +742,6 @@ struct ConversationBubble: View {
                         withAnimation(RelationshipMotion.resolve(RelationshipMotion.soft, reduceMotion: reduceMotion)) { swipe = 0 }
                     }
             )
-            .sensoryFeedback(.impact(weight: .light), trigger: swipe >= Self.replyDistance)
-            .accessibilityAction(named: "Yanıtla") { context.reply(message) }
-            .accessibilityAction(named: "Kalp bırak") { context.react(message.id, "❤️") }
-            .containerRelativeFrame(.horizontal, alignment: message.isMine ? .trailing : .leading) { width, _ in width * 0.76 }
-            .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
     }
 
     @ViewBuilder private func content(_ shape: UnevenRoundedRectangle) -> some View {

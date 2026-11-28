@@ -18,6 +18,7 @@ struct UsView: View {
     @State private var camouflage = NotifyPrefs.camouflage
     @State private var isDeveloper = false
     @State private var showDevNotice = false
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
 
     /// "Deniz\n& Ada." when both names exist; otherwise a name-free line.
     static func headline(me: Person, partner: Person) -> String {
@@ -230,6 +231,15 @@ struct UsView: View {
     @ViewBuilder
     private var settings: some View {
         VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Görünüm").font(.body.weight(.semibold)).foregroundStyle(Room.ink)
+                Picker("Görünüm", selection: $appearance) {
+                    ForEach(Appearance.allCases) { option in Text(option.label).tag(option) }
+                }
+                .pickerStyle(.segmented)
+            }
+            .padding(16)
+            Rectangle().fill(Room.hairline).frame(height: 1).padding(.leading, 16)
             Toggle(isOn: $camouflage) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Gizli bildirimler").font(.body.weight(.semibold)).foregroundStyle(Room.ink)
@@ -325,7 +335,7 @@ private struct MomentsPlaceholder: View {
     private func frame(_ fill: Color, angle: Double, x: CGFloat, y: CGFloat, lifted: Bool) -> some View {
         RoundedRectangle(cornerRadius: 14, style: .continuous)
             .fill(fill)
-            .shadow(color: Room.ink.opacity(lifted ? 0.12 : 0), radius: 13, y: 10)
+            .shadow(color: Room.shadow.opacity(lifted ? 0.12 : 0), radius: 13, y: 10)
             .frame(width: 108, height: 128)
             .rotationEffect(.degrees(angle))
             .offset(x: x, y: y)

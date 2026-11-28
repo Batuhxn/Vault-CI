@@ -55,31 +55,55 @@ struct WatchlinkPrimaryButton: View {
 }
 
 extension WatchlinkStyle {
-    /// The room palette. Fixed values: the product shell is light-only until a
-    /// dark theme ships, and Private Space uses the night set explicitly.
+    /// The room palette, light and dark (the dark set grows from the night colours of
+    /// the moon's door). The night set itself stays fixed: Private Space and the photo
+    /// viewer are dark in both themes.
     enum Room {
-        static let cream = Color(hex: 0xF5F1E8)      // e0 ground, every screen
-        static let paper = Color(hex: 0xFBF9F4)      // e1 surfaces, incoming bubbles
-        static let linen = Color(hex: 0xEDE7DA)      // sunken, placeholders
-        static let control = Color(hex: 0xECE6D8)    // round controls (moon)
-        static let mine = Color(hex: 0xE3EAE1)       // outgoing bubbles
-        static let mist = Color(hex: 0xE1E8DF)       // partner monogram
-        static let sage = Color(hex: 0x426B57)       // the one live action
-        static let sageDeep = Color(hex: 0x34574A)
-        static let ink = Color(hex: 0x23271F)
-        static let ink2 = Color(hex: 0x585C53)
-        static let ink3 = Color(hex: 0x6B6E65)
-        static let hairline = Color(hex: 0xE3DCCD)
-        static let rule = Color(hex: 0xDDD5C4)
-        static let bar = Color(hex: 0xF1ECE1)
-        static let notice = Color(hex: 0xF3E9D6)
-        static let noticeInk = Color(hex: 0x8A5A22)
-        static let blocking = Color(hex: 0x9B3B2E)
+        /// Shadows stay dark in both themes (ink would glow in the dark one).
+        static let shadow = Color(light: 0x23271F, dark: 0x000000)
+        static let cream = Color(light: 0xF5F1E8, dark: 0x141815)      // e0 ground, every screen
+        static let paper = Color(light: 0xFBF9F4, dark: 0x1E241F)      // e1 surfaces, incoming bubbles
+        static let linen = Color(light: 0xEDE7DA, dark: 0x262E28)      // sunken, placeholders
+        static let control = Color(light: 0xECE6D8, dark: 0x252C26)    // round controls (moon)
+        static let mine = Color(light: 0xE3EAE1, dark: 0x2C3F33)       // outgoing bubbles
+        static let mist = Color(light: 0xE1E8DF, dark: 0x2C3A31)       // partner monogram
+        static let sage = Color(light: 0x426B57, dark: 0x86B89A)       // the one live action
+        static let sageDeep = Color(light: 0x34574A, dark: 0xA9D1B7)
+        static let ink = Color(light: 0x23271F, dark: 0xEEF0E9)
+        static let ink2 = Color(light: 0x585C53, dark: 0xC3C9C1)
+        static let ink3 = Color(light: 0x6B6E65, dark: 0x99A399)
+        static let hairline = Color(light: 0xE3DCCD, dark: 0x2E3730)
+        static let rule = Color(light: 0xDDD5C4, dark: 0x343D36)
+        static let bar = Color(light: 0xF1ECE1, dark: 0x1A201C)
+        static let notice = Color(light: 0xF3E9D6, dark: 0x352B1D)
+        static let noticeInk = Color(light: 0x8A5A22, dark: 0xE3B57E)
+        static let blocking = Color(light: 0x9B3B2E, dark: 0xEC8C7E)
         static let night = Color(hex: 0x161A17)
         static let nightMid = Color(hex: 0x1B221E)
         static let moss = Color(hex: 0x2E4136)
         static let nightText = Color(hex: 0xF1F2EC)
         static let nightSecondary = Color(hex: 0xAEB8AF)
+    }
+}
+
+/// Görünüm: follow the phone, or always light / always dark. Stored on this phone.
+enum Appearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    static let storageKey = "wl.appearance"
+    var id: String { rawValue }
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+    var label: String {
+        switch self {
+        case .system: return "Sistem"
+        case .light: return "Açık"
+        case .dark: return "Koyu"
+        }
     }
 }
 

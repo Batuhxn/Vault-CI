@@ -67,7 +67,7 @@ extension View {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(fill)
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Room.ink.opacity(0.045), lineWidth: 1))
-                .shadow(color: Room.ink.opacity(0.08), radius: 18, y: 14)
+                .shadow(color: Room.shadow.opacity(0.08), radius: 18, y: 14)
         }
     }
 }

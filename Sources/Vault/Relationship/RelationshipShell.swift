@@ -49,6 +49,7 @@ struct RelationshipShell: View {
     @State private var privateOpen = false
     @State private var privateProgress: CGFloat = 0
     @State private var privateSettled = false
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
     @State private var moonFrame = CGRect.zero
 
     // The Opening
@@ -90,8 +91,8 @@ struct RelationshipShell: View {
                 SecurityNotice(store: store)
             }
         }
-        // Light until a dark theme ships (no black fallback); dark only once the door is fully open.
-        .preferredColorScheme(privateSettled ? .dark : .light)
+        // The chosen look (Biz → Ayarlar); always dark once the door is fully open.
+        .preferredColorScheme(privateSettled ? .dark : appearance.scheme)
         .sensoryFeedback(.selection, trigger: destination)
         .sensoryFeedback(RelationshipMotion.doorFeedback, trigger: privateOpen)
         .environment(store)
@@ -266,7 +267,6 @@ private struct SecurityNotice: View {
         .padding(.horizontal, screenMargin)
         .padding(.vertical, 10)
         .background(Room.notice.ignoresSafeArea(edges: .top))
-        .environment(\.colorScheme, .light)
         .accessibilityElement(children: .combine)
     }
 }

@@ -408,7 +408,7 @@ private struct EnvelopeScene: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Room.paper)
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Room.ink.opacity(0.06)))
-                .shadow(color: Room.ink.opacity(0.10), radius: 18, y: 14)
+                .shadow(color: Room.shadow.opacity(0.10), radius: 18, y: 14)
             Flap()
                 .fill(Room.linen)
                 .overlay(Flap().stroke(Room.ink.opacity(0.06)))

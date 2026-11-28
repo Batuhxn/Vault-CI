@@ -195,7 +195,7 @@ private struct ConversationSurface: View {
         .background {
             UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
                 .fill(Room.paper)
-                .shadow(color: Room.ink.opacity(0.10), radius: 20, y: -10)
+                .shadow(color: Room.shadow.opacity(0.10), radius: 20, y: -10)
                 .ignoresSafeArea(edges: .bottom)
         }
     }

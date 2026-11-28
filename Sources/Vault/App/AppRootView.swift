@@ -7,6 +7,7 @@ private typealias Room = WatchlinkStyle.Room
 /// room (cream ground, serif headline, one sage action) as Stage 2.
 struct AppRootView: View {
     @State var model: AppModel
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
 
     var body: some View {
         Group {
@@ -27,7 +28,7 @@ struct AppRootView: View {
                 }
             }
         }
-        .preferredColorScheme(.light)  // Stage 2 is light-only until a dark theme ships
+        .preferredColorScheme(appearance.scheme)
         .task { await model.start() }
         .alert("Watchlink", isPresented: Binding(
             get: { model.errorMessage != nil },

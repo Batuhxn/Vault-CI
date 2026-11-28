@@ -457,7 +457,7 @@ struct ChatScreen: View {
                     .fill(composing ? Room.paper : Room.paper.opacity(0.96))
                     .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
                         .stroke(composing ? Room.sage.opacity(0.3) : Room.ink.opacity(0.07), lineWidth: 1))
-                    .shadow(color: Room.ink.opacity(composing ? 0.14 : 0.06), radius: composing ? 16 : 9, y: composing ? 10 : 6)
+                    .shadow(color: Room.shadow.opacity(composing ? 0.14 : 0.06), radius: composing ? 16 : 9, y: composing ? 10 : 6)
             }
             if tooLong {
                 Text("Tek mesaj için çok uzun.")
@@ -958,7 +958,7 @@ private struct ToNewestButton: View {
                 .frame(width: 38, height: 38)
                 .background(Room.paper, in: Circle())
                 .overlay(Circle().stroke(Room.hairline, lineWidth: 1))
-                .shadow(color: Room.ink.opacity(0.10), radius: 6, y: 2)
+                .shadow(color: Room.shadow.opacity(0.10), radius: 6, y: 2)
                 .overlay(alignment: .topTrailing) {
                     if missed > 0 {
                         Circle().fill(Room.sage).frame(width: 10, height: 10)
@@ -1028,7 +1028,7 @@ private struct ReactionPill: View {
         .padding(.vertical, 3)
         .background(Room.paper, in: Capsule())
         .overlay(Capsule().stroke(Room.hairline, lineWidth: 1))
-        .shadow(color: Room.ink.opacity(0.08), radius: 4, y: 2)
+        .shadow(color: Room.shadow.opacity(0.08), radius: 4, y: 2)
         .accessibilityHidden(true)
     }
 }

@@ -16,6 +16,9 @@ final class TourUITests: XCTestCase {
 
     func testTourDefaultText() { tour(extraArguments: [], prefix: "std") }
 
+    /// Görünüm → Koyu (the stored setting, given on the command line).
+    func testTourDark() { tour(extraArguments: ["-wl.appearance", "dark"], prefix: "dark") }
+
     func testTourLargeText() {
         tour(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"], prefix: "xl")
     }

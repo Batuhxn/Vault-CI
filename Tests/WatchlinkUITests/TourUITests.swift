@@ -26,7 +26,7 @@ final class TourUITests: XCTestCase {
     /// Sonraki ders widget: its pictures at real size (the simulator can't show a lock screen).
     func testWidgetGallery() {
         app = XCUIApplication()
-        app.launchArguments = ["-WLWidgets", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"]
+        app.launchArguments = ["-WLDemo", "-WLWidgets", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"]
         app.launch()
         step = 0
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "EE 204")).firstMatch

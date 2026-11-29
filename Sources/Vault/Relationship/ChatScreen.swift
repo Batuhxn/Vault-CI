@@ -85,7 +85,9 @@ struct ChatScreen: View {
 
     var body: some View {
         let width = max(UIScreen.main.bounds.width, 1)
-        let progress = min(backDrag / width, 1)
+        let progress: CGFloat = min(backDrag / width, 1)
+        let scale: CGFloat = 1 - progress * 0.06
+        let fade: Double = 1 - Double(progress) * 0.35
         ScreenScaffold {
             transcript
                 .safeAreaInset(edge: .top, spacing: 0) { header }
@@ -94,9 +96,9 @@ struct ChatScreen: View {
         // Leaving: the room follows the finger to the right, settling back a little
         // and softening at the corners, over a quiet linen ground.
         .mask { RoundedRectangle(cornerRadius: progress > 0 ? 34 : 0, style: .continuous).ignoresSafeArea() }
-        .scaleEffect(1 - progress * 0.06, anchor: .leading)
+        .scaleEffect(scale, anchor: .leading)
         .offset(x: backDrag * 0.85)
-        .opacity(1 - progress * 0.35)
+        .opacity(fade)
         .shadow(color: Room.shadow.opacity(progress > 0 ? 0.18 : 0), radius: 24, x: -6)
         .background(Room.linen.ignoresSafeArea())
         // The conversation keeps its height while typing.

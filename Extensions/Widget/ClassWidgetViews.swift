@@ -111,6 +111,8 @@ struct ClassRectangularView: View {
 
 struct ClassCircularView: View {
     let entry: ClassWidgetEntry
+    /// The simulator gallery draws it inside the app, where AccessoryWidgetBackground isn't available.
+    var inApp = false
 
     var body: some View {
         Group {
@@ -135,13 +137,13 @@ struct ClassCircularView: View {
                 .widgetAccentable()
             case .upcoming(let item, _):
                 ZStack {
-                    AccessoryWidgetBackground()
+                    ringBackground
                     ringLabel(top: String(ClassFeed.dayLabel(item.start, now: entry.date).prefix(3)),
                               bottom: ClassFeed.clock(item.start))
                 }
             case .none:
                 ZStack {
-                    AccessoryWidgetBackground()
+                    ringBackground
                     Image(systemName: "graduationcap")
                         .font(.title3)
                         .widgetAccentable()
@@ -149,6 +151,14 @@ struct ClassCircularView: View {
             }
         }
         .environment(\.locale, turkish)
+    }
+
+    @ViewBuilder private var ringBackground: some View {
+        if inApp {
+            Circle().fill(.white.opacity(0.18))
+        } else {
+            AccessoryWidgetBackground()
+        }
     }
 
     private func ringLabel(top: String, bottom: String) -> some View {

@@ -27,7 +27,7 @@ struct WidgetGallery: View {
                         .lineLimit(1)
                         .frame(width: 300, alignment: .leading)
                     HStack(spacing: 12) {
-                        ClassCircularView(entry: sample.entry)
+                        ClassCircularView(entry: sample.entry, inApp: true)
                             .frame(width: 72, height: 72)
                         ClassRectangularView(entry: sample.entry)
                             .frame(width: 170, height: 76)

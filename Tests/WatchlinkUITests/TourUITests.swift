@@ -23,6 +23,24 @@ final class TourUITests: XCTestCase {
         tour(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"], prefix: "xl")
     }
 
+    /// Sonraki ders widget: its pictures at real size (the simulator can't show a lock screen).
+    func testWidgetGallery() {
+        app = XCUIApplication()
+        app.launchArguments = ["-WLWidgets", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"]
+        app.launch()
+        step = 0
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "EE 204")).firstMatch
+            .waitForExistence(timeout: 15))
+        sleep(1)
+        shot("widget", "lock")
+        app.swipeUp()
+        sleep(1)
+        shot("widget", "home")
+        app.swipeUp()
+        sleep(1)
+        shot("widget", "home-dark")
+    }
+
     private func tour(extraArguments: [String], prefix: String) {
         app = XCUIApplication()
         app.launchArguments = ["-WLDemo", "-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"] + extraArguments

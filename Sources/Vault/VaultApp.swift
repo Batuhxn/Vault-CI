@@ -8,6 +8,16 @@ struct VaultApp: App {
     @State private var model = AppModel(backend: BackendBootstrap.makeBackend())
 
     var body: some Scene {
-        WindowGroup { AppRootView(model: model) }
+        WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-WLWidgets") {
+                WidgetGallery()
+            } else {
+                AppRootView(model: model)
+            }
+            #else
+            AppRootView(model: model)
+            #endif
+        }
     }
 }

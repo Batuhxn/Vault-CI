@@ -24,6 +24,8 @@ jobs:
       EXPECTED_PROFILE_NAME: Watchlink App Store Connect
       NOTIFY_BUNDLE_ID: com.batuhxn.watchlink.notify
       EXPECTED_NOTIFY_PROFILE_NAME: Watchlink Notify App Store Connect
+      WIDGET_BUNDLE_ID: com.batuhxn.watchlink.widget
+      EXPECTED_WIDGET_PROFILE_NAME: Watchlink Widget App Store Connect
       APP_GROUP: group.com.batuhxn.watchlink
       BUILD_NUMBER: ${{ github.run_number }}
     steps:
@@ -108,10 +110,11 @@ jobs:
           echo "KEYCHAIN_PATH=$keychain" >> "$GITHUB_ENV"
           echo "Apple Distribution identity imported: PASS"
 
-      - name: Install and verify provisioning profiles (app + notification extension)
+      - name: Install and verify provisioning profiles (app + notification extension + widget)
         env:
           IOS_PROFILE_B64: ${{ secrets.IOS_PROFILE_B64 }}
           IOS_NOTIFY_PROFILE_B64: ${{ secrets.IOS_NOTIFY_PROFILE_B64 }}
+          IOS_WIDGET_PROFILE_B64: ${{ secrets.IOS_WIDGET_PROFILE_B64 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
@@ -165,6 +168,7 @@ jobs:
 
           install "${IOS_PROFILE_B64:-}" "$EXPECTED_PROFILE_NAME" "$BUNDLE_ID" PROFILE yes
           install "${IOS_NOTIFY_PROFILE_B64:-}" "$EXPECTED_NOTIFY_PROFILE_NAME" "$NOTIFY_BUNDLE_ID" NOTIFY_PROFILE no
+          install "${IOS_WIDGET_PROFILE_B64:-}" "$EXPECTED_WIDGET_PROFILE_NAME" "$WIDGET_BUNDLE_ID" WIDGET_PROFILE no
 
       - name: Archive with manual Apple Distribution signing
         env:
@@ -187,10 +191,11 @@ jobs:
                   ("PROVISIONING_PROFILE_SPECIFIER", profile),
                   ("OTHER_CODE_SIGN_FLAGS", "--keychain " + os.environ["KEYCHAIN_PATH"]),
               ])
-          # Vault-App and WatchlinkNotify Release configs, each with its own profile.
+          # Vault-App, WatchlinkNotify and WatchlinkWidget Release configs, each with its own profile.
           for anchor, profile in [
               ('        Release:\n          SWIFT_OPTIMIZATION_LEVEL: "-O"\n', os.environ["PROFILE_NAME"]),
-              ('        Release:\n          SWIFT_COMPILATION_MODE: wholemodule\n', os.environ["NOTIFY_PROFILE_NAME"]),
+              ('        Release:\n          SWIFT_COMPILATION_MODE: wholemodule\n          SWIFT_OPTIMIZATION_LEVEL: "-O"\n', os.environ["NOTIFY_PROFILE_NAME"]),
+              ("          # testflight.yml adds the widget's signing after this line.\n", os.environ["WIDGET_PROFILE_NAME"]),
           ]:
               assert text.count(anchor) == 1, f"Release config anchor not found: {anchor!r}"
               text = text.replace(anchor, anchor + signing(profile))
@@ -234,6 +239,7 @@ jobs:
             <dict>
               <key>$BUNDLE_ID</key><string>$PROFILE_NAME</string>
               <key>$NOTIFY_BUNDLE_ID</key><string>$NOTIFY_PROFILE_NAME</string>
+              <key>$WIDGET_BUNDLE_ID</key><string>$WIDGET_PROFILE_NAME</string>
             </dict>
           </dict>
           </plist>
@@ -325,6 +331,21 @@ jobs:
           [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$RUNNER_TEMP/watchlink-appex-entitlements.plist" 2>/dev/null || true)" = "$APP_GROUP" ] \
             || fail "extension lacks the App Group"
 
+          # Widget extension (Sonraki ders): same checks.
+          widget="$app/PlugIns/WatchlinkWidget.appex"
+          [ -d "$widget" ] || fail "WatchlinkWidget.appex missing from PlugIns"
+          codesign --verify --strict "$widget" || fail "widget codesign verification failed"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$widget/Info.plist")" = "$WIDGET_BUNDLE_ID" ] \
+            || fail "widget bundle id mismatch"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$widget/Info.plist")" = "$BUILD_NUMBER" ] \
+            || fail "widget build number mismatch"
+          security cms -D -i "$widget/embedded.mobileprovision" > "$RUNNER_TEMP/watchlink-widget-embedded.plist" 2>/dev/null
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/watchlink-widget-embedded.plist")" = "$WIDGET_PROFILE_UUID" ] \
+            || fail "widget embedded profile does not match"
+          codesign -d --entitlements - --xml "$widget" > "$RUNNER_TEMP/watchlink-widget-entitlements.plist" 2>/dev/null
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$RUNNER_TEMP/watchlink-widget-entitlements.plist" 2>/dev/null || true)" = "$APP_GROUP" ] \
+            || fail "widget lacks the App Group"
+
           echo "Signed IPA verification: PASS (build $BUILD_NUMBER)"
 
       # ---- Everything below runs only when upload was explicitly requested. ----
@@ -371,7 +392,7 @@ jobs:
         run: |
           set -uo pipefail
           security delete-keychain "$RUNNER_TEMP/watchlink-signing.keychain-db" 2>/dev/null || true
-          for uuid in "${PROFILE_UUID:-}" "${NOTIFY_PROFILE_UUID:-}"; do
+          for uuid in "${PROFILE_UUID:-}" "${NOTIFY_PROFILE_UUID:-}" "${WIDGET_PROFILE_UUID:-}"; do
             [ -n "$uuid" ] || continue
             rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision" \
                   "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$uuid.mobileprovision"

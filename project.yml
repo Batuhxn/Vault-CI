@@ -44,6 +44,8 @@ targets:
       ProvisioningStyle: Automatic
     sources:
       - path: Sources/Vault
+      # The widget's pictures, for the simulator gallery (-WLWidgets).
+      - path: Extensions/Widget/ClassWidgetViews.swift
       - path: Resources/Assets.xcassets
       # Notification sounds are looked up in the app bundle (heartbeat.wav).
       - path: Resources/Sounds
@@ -57,6 +59,8 @@ targets:
         product: ChatLayout
       # Opens pushes on the phone (end-to-end encrypted previews).
       - target: WatchlinkNotify
+      # Sonraki ders: lock-screen and home-screen widget.
+      - target: WatchlinkWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.batuhxn.watchlink
@@ -124,6 +128,40 @@ targets:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
         Release:
           SWIFT_COMPILATION_MODE: wholemodule
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+
+  # Widget extension (Sonraki ders): reads the class list the app writes to the App Group.
+  WatchlinkWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extensions/Widget
+        excludes:
+          - "*.entitlements"
+          - Info.plist
+      - path: Sources/Vault/School/ClassFeed.swift
+    info:
+      path: Extensions/Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Watchlink
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.batuhxn.watchlink.widget
+        CODE_SIGN_ENTITLEMENTS: Extensions/Widget/Widget.entitlements
+        PRODUCT_NAME: WatchlinkWidget
+        MARKETING_VERSION: "0.1.1"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        Release:
+          SWIFT_COMPILATION_MODE: wholemodule
+          # testflight.yml adds the widget's signing after this line.
           SWIFT_OPTIMIZATION_LEVEL: "-O"
 
   # Unit tests (importer, calendar, crypto labels, mail digest decoding), hosted by the app.

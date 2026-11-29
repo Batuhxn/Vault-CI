@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+import UIKit
 import UserNotifications
+import WidgetKit
 
 /// One weekly slot of a course.
 struct ClassSession: Codable, Hashable, Identifiable {
@@ -124,6 +126,11 @@ final class Timetable {
 
     private init() {
         stored = Self.load() ?? Stored()
+        refreshWidget()
+        // The widget's list runs four weeks ahead; opening the app moves the window on.
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Timetable.shared.refreshWidget() }
+        }
     }
 
     // MARK: Pair link
@@ -184,6 +191,7 @@ final class Timetable {
     func mark(_ key: String, _ mark: AttendanceMark?) {
         stored.marks[key] = mark
         save()
+        refreshWidget()
         if mark != nil {
             // Answered: the reminder for that class (if still pending) is no longer needed.
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.reminderPrefix + key])
@@ -229,6 +237,26 @@ final class Timetable {
         save()
         publish()
         rescheduleReminders()
+        refreshWidget()
+    }
+
+    // MARK: Lock-screen widget
+
+    /// Hands the widget the next four weeks of this phone's classes (holidays, and classes
+    /// marked cancelled or exempt, left out). Reloads it only when the list changed.
+    func refreshWidget(now: Date = Date()) {
+        guard !ephemeral else { return }
+        let classes = Self.feed(of: stored.courses, marks: stored.marks, now: now)
+        if ClassFeed.write(classes, hasTimetable: hasTimetable) {
+            WidgetCenter.shared.reloadTimelines(ofKind: ClassFeed.widgetKind)
+        }
+    }
+
+    static func feed(of courses: [Course], marks: [String: AttendanceMark], now: Date) -> [FeedClass] {
+        occurrences(of: courses, from: now, to: now.addingTimeInterval(ClassFeed.horizon))
+            .filter { marks[$0.key] != .cancelled && marks[$0.key] != .exempt }
+            .prefix(200)
+            .map { FeedClass(code: $0.course.code, name: $0.course.name, room: $0.session.room, start: $0.start, end: $0.end) }
     }
 
     // MARK: Reading

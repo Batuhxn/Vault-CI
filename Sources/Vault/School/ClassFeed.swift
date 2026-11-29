@@ -59,7 +59,10 @@ enum ClassFeed {
             return .ongoing(current, next: next)
         }
         guard let next = sorted.first(where: { $0.start > now }) else { return .none }
-        let since = sorted.last { $0.end <= now && calendar.isDate($0.end, inSameDayAs: now) }?.end
+        // The ring's starting point only matters when the next class is today.
+        let since = calendar.isDate(next.start, inSameDayAs: now)
+            ? sorted.last { $0.end <= now && calendar.isDate($0.end, inSameDayAs: now) }?.end
+            : nil
         return .upcoming(next, since: since)
     }
 

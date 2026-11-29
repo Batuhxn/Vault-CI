@@ -69,6 +69,8 @@ struct ChatTranscript: UIViewControllerRepresentable {
     let content: (TranscriptRow) -> AnyView
     let onReply: (LocalMessage) -> Void
     let onBack: () -> Void
+    /// The edge swipe in progress (points pulled right), nil when let go without leaving.
+    let onBackDrag: (CGFloat?) -> Void
     let onBottomChange: (Bool) -> Void
 
     func makeUIViewController(context: Context) -> TranscriptController {
@@ -88,6 +90,7 @@ struct ChatTranscript: UIViewControllerRepresentable {
         controller.canReply = canReply
         controller.onReply = onReply
         controller.onBack = onBack
+        controller.onBackDrag = onBackDrag
         controller.onBottomChange = onBottomChange
         controller.apply(rows, contextKey: contextKey)
     }
@@ -98,6 +101,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
     var canReply = false
     var onReply: (LocalMessage) -> Void = { _ in }
     var onBack: () -> Void = { }
+    var onBackDrag: (CGFloat?) -> Void = { _ in }
     var onBottomChange: (Bool) -> Void = { _ in }
 
     private let layout = CollectionViewChatLayout()
@@ -131,8 +135,11 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
     private var swipeArmed = false
     private let swipeFeedback = UIImpactFeedbackGenerator(style: .light)
     static let replyDistance: CGFloat = 56
-    /// Swipes starting this close to the left edge go back instead.
-    static let backEdge: CGFloat = 22
+    /// Swipes starting this close to the left edge go back instead (a thumb's width).
+    static let backEdge: CGFloat = 40
+    /// One pan does both: from the left edge it goes back, anywhere else on a row it replies.
+    private enum PanMode { case reply, back }
+    private var panMode: PanMode = .reply
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -177,9 +184,6 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
         }
 
         collectionView.addGestureRecognizer(replyPan)
-        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgePan(_:)))
-        edge.edges = .left
-        view.addGestureRecognizer(edge)
 
         if let pending {
             self.pending = nil
@@ -345,18 +349,19 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
 
     // MARK: Gestures
 
-    @objc private func handleEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        guard gesture.state == .ended else { return }
-        let translation = gesture.translation(in: view)
-        if translation.x > 80, abs(translation.y) < translation.x { onBack() }
-    }
-
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === replyPan else { return true }
-        guard canReply else { return false }
         let velocity = replyPan.velocity(in: collectionView)
-        let start = replyPan.location(in: view)
-        guard velocity.x > 0, abs(velocity.x) > abs(velocity.y) * 1.6, start.x >= Self.backEdge else { return false }
+        guard velocity.x > 0, abs(velocity.x) > abs(velocity.y) * 1.6 else { return false }
+        // Where the finger went down (the pan reports where it is now, a few points on).
+        let start = replyPan.location(in: view).x - replyPan.translation(in: view).x
+        if start < Self.backEdge {
+            // Leaving the chat: never a reply, whatever row is under the finger.
+            panMode = .back
+            return true
+        }
+        panMode = .reply
+        guard canReply else { return false }
         let point = replyPan.location(in: collectionView)
         guard let indexPath = collectionView.indexPathForItem(at: point),
               indexPath.item < order.count,
@@ -374,6 +379,19 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, Ch
     }
 
     @objc private func handleReplyPan(_ gesture: UIPanGestureRecognizer) {
+        if panMode == .back {
+            let translation = gesture.translation(in: view)
+            switch gesture.state {
+            case .changed:
+                onBackDrag(max(0, translation.x))
+            case .ended where (translation.x > 70 && abs(translation.y) < translation.x)
+                || gesture.velocity(in: view).x > 600:
+                onBack()
+            default:
+                onBackDrag(nil)
+            }
+            return
+        }
         guard let cell = swipingCell else { return }
         switch gesture.state {
         case .began:

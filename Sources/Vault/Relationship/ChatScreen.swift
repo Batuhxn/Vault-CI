@@ -32,6 +32,8 @@ struct ChatScreen: View {
     @State private var commands = TranscriptCommands()
     /// A photo opened from the transcript, shown full screen.
     @State private var viewerImage: UIImage?
+    /// How far the room has been pulled to the right on the way out.
+    @State private var backDrag: CGFloat = 0
     /// The quoted message just jumped to, glowing for a moment.
     @State private var highlighted: UUID?
     /// Voice: hold the mic to record, release to send, slide left to cancel.
@@ -82,22 +84,35 @@ struct ChatScreen: View {
     }
 
     var body: some View {
+        let width = max(UIScreen.main.bounds.width, 1)
+        let progress = min(backDrag / width, 1)
         ScreenScaffold {
             transcript
                 .safeAreaInset(edge: .top, spacing: 0) { header }
                 .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         }
+        // Leaving: the room follows the finger to the right, settling back a little
+        // and softening at the corners, over a quiet linen ground.
+        .mask { RoundedRectangle(cornerRadius: progress > 0 ? 34 : 0, style: .continuous).ignoresSafeArea() }
+        .scaleEffect(1 - progress * 0.06, anchor: .leading)
+        .offset(x: backDrag * 0.85)
+        .opacity(1 - progress * 0.35)
+        .shadow(color: Room.shadow.opacity(progress > 0 ? 0.18 : 0), radius: 24, x: -6)
+        .background(Room.linen.ignoresSafeArea())
         // The conversation keeps its height while typing.
         .toolbar(composing ? .hidden : .visible, for: .tabBar)
         // Swipe from the left edge to go back, like a pushed screen. Simultaneous,
         // so the transcript keeps scrolling; only a clear rightward edge drag counts.
         .simultaneousGesture(
             DragGesture(minimumDistance: 24, coordinateSpace: .global)
+                .onChanged { value in
+                    guard value.startLocation.x < Self.backEdge else { return }
+                    backDragged(max(0, value.translation.width))
+                }
                 .onEnded { value in
-                    guard value.startLocation.x < Self.backEdge,
-                          value.translation.width > 80,
-                          abs(value.translation.height) < value.translation.width else { return }
-                    back()
+                    guard value.startLocation.x < Self.backEdge else { return }
+                    let leave = value.translation.width > 80 && abs(value.translation.height) < value.translation.width
+                    backReleased(leave: leave)
                 }
         )
         .sensoryFeedback(RelationshipMotion.sendFeedback, trigger: sentCount)
@@ -270,9 +285,41 @@ struct ChatScreen: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
+    /// The chevron: the room slides a little to the right and fades as Home glides in.
     private func back() {
         composing = false
+        guard !reduceMotion else { goBack(); return }
+        withAnimation(.smooth(duration: 0.18)) {
+            backDrag = max(backDrag, UIScreen.main.bounds.width * 0.28)
+        } completion: {
+            leaveChat()
+        }
+    }
+
+    /// The finger on the edge: the room follows it.
+    private func backDragged(_ x: CGFloat) {
+        guard !reduceMotion else { return }
+        if backDrag == 0 && x > 0 { composing = false }
+        backDrag = x
+    }
+
+    /// Let go: far enough leaves, otherwise the room springs back into place.
+    private func backReleased(leave: Bool) {
+        if leave {
+            leaveChat()
+        } else {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { backDrag = 0 }
+        }
+    }
+
+    private func leaveChat() {
+        composing = false
         goBack()
+        // Back to rest for the next visit (the room is already off screen).
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            backDrag = 0
+        }
     }
 
     private var header: some View {
@@ -357,7 +404,10 @@ struct ChatScreen: View {
                 replyTarget = message
                 composing = true
             },
-            onBack: back,
+            onBack: { backReleased(leave: true) },
+            onBackDrag: { x in
+                if let x { backDragged(x) } else { backReleased(leave: false) }
+            },
             onBottomChange: { atBottom = $0 })
         .overlay(alignment: .bottomTrailing) {
             ZStack {

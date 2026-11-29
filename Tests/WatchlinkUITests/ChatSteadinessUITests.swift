@@ -50,6 +50,15 @@ final class ChatSteadinessUITests: XCTestCase {
         app.swipeDown()
         sleep(3)
         mark("end")
+
+        // Leaving with a swipe from the left edge goes back, and never starts a reply.
+        let edgeStart = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 12, dy: app.frame.height * 0.5))
+        edgeStart.press(forDuration: 0.05, thenDragTo: edgeStart.withOffset(CGVector(dx: 220, dy: 0)))
+        sleep(2)
+        XCTAssertFalse(app.staticTexts["Kendine yanıt"].exists, "an edge swipe started a reply")
+        XCTAssertFalse(app.buttons["Yanıtı iptal et"].exists, "an edge swipe started a reply")
+        XCTAssertTrue(app.staticTexts["Bu hafta"].waitForExistence(timeout: 3), "an edge swipe should go back to Home")
     }
 
     private func mark(_ phase: String) {

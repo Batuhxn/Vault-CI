@@ -85,6 +85,13 @@ final class TurkishTests: XCTestCase {
         XCTAssertEqual(Turkish.genitive("Deniz"), "Deniz'in")
     }
 
+    func testQuotaFailuresAreRecognised() {
+        XCTAssertTrue(MailDigestSheet.isQuota("Gemini kotası doldu (günlük sınır); yedek model de dolu"))
+        XCTAssertTrue(MailDigestSheet.isQuota("Gemini HTTP 429"))
+        XCTAssertFalse(MailDigestSheet.isQuota("Gemini HTTP 500"))
+        XCTAssertFalse(MailDigestSheet.isQuota("Mailler okunamadı."))
+    }
+
     func testAblative() {
         XCTAssertEqual(Turkish.ablative("Elif"), "Elif'ten")
         XCTAssertEqual(Turkish.ablative("Batuhan"), "Batuhan'dan")

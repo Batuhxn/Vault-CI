@@ -96,7 +96,7 @@ struct MailDigestClient {
     /// The script version this app expects (WATCHLINK_SCRIPT_VERSION in the Apps Script).
     /// An hourly trigger stays on the version it was created under, so an older one
     /// means the owner should reconnect.
-    static let scriptVersion = 8
+    static let scriptVersion = 9
 
     struct Draft {
         var digest: MailDigest?

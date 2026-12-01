@@ -149,7 +149,7 @@ jobs:
               -only-testing:WatchlinkUITests/TourUITests > "$RUNNER_TEMP/test-$slug.log" 2>&1 || failed=1
             tail -n 25 "$RUNNER_TEMP/test-$slug.log"
             # If the app crashed, show the top of the newest crash report (thread and frames).
-            crash="$(ls -t "$HOME"/Library/Logs/DiagnosticReports/Vault-App*.ips 2>/dev/null | head -n 1)"
+            crash="$(ls -t "$HOME"/Library/Logs/DiagnosticReports/Vault-App*.ips 2>/dev/null | head -n 1 || true)"
             if [ -n "$crash" ]; then
               echo "::group::crash report $(basename "$crash")"
               python3 - "$crash" <<'PY2' || head -c 6000 "$crash"

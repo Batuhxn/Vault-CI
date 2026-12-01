@@ -67,6 +67,11 @@ struct MailDigestSheet: View {
     }
     private var canConnect: Bool { !demo && MailDigestClient.connectPageURL != nil }
 
+    /// The Apps Script reports a used-up Gemini quota as "Gemini kotası doldu (…)"; older ones as HTTP 429.
+    static func isQuota(_ reason: String) -> Bool {
+        reason.hasPrefix("Gemini kotası") || reason.contains("HTTP 429")
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -78,7 +83,9 @@ struct MailDigestSheet: View {
                                 .foregroundStyle(Room.noticeInk)
                         } else if let failure {
                             VStack(alignment: .leading, spacing: 4) {
-                                Label("Özet hazırlanamadı. Bir sonraki saatte yeniden denenecek.",
+                                Label(Self.isQuota(failure.reason)
+                                      ? "Yapay zekânın kullanım sınırı doldu. Sınır açılınca özet kendiliğinden gelecek."
+                                      : "Özet hazırlanamadı. Bir sonraki saatte yeniden denenecek.",
                                       systemImage: "exclamationmark.triangle")
                                     .foregroundStyle(Room.noticeInk)
                                 Text("Sebep: \(failure.reason) (\(failure.at.formatted(.relative(presentation: .named))))")
@@ -91,8 +98,11 @@ struct MailDigestSheet: View {
                                   systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(Room.noticeInk)
                         }
-                        Button("Yeniden bağla") { Task { await connect() } }
-                            .disabled(busy || !canConnect)
+                        // Reconnecting doesn't lift a quota: no button that can't help.
+                        if !(failed && !outdated && failure.map({ Self.isQuota($0.reason) }) == true) {
+                            Button("Yeniden bağla") { Task { await connect() } }
+                                .disabled(busy || !canConnect)
+                        }
                     }
                 }
                 digest
